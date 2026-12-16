@@ -1,0 +1,309 @@
+{
+  "_comment": "Role templates. New roles can be added here without changing code. A character created with a role gets these defaults, which can then be edited per character.",
+  "overseer": {
+    "department": "Command",
+    "work_room": "overseer",
+    "home_room": "overseer",
+    "skills": [
+      "planning",
+      "delegation",
+      "review",
+      "reporting"
+    ],
+    "tools": [
+      "task_manager",
+      "messaging",
+      "approval_requests"
+    ],
+    "permissions": [
+      "assign_tasks",
+      "review_work",
+      "request_owner_approval"
+    ],
+    "room_preferences": {
+      "overseer": 10
+    },
+    "schedule": [
+      {
+        "start": "00:00",
+        "end": "24:00",
+        "kind": "work",
+        "room": "overseer"
+      }
+    ]
+  },
+  "supervisor": {
+    "department": "Command",
+    "work_room": "comms",
+    "home_room": "quarters",
+    "skills": [
+      "breaking work into tasks",
+      "delegation",
+      "quality review",
+      "coordination"
+    ],
+    "tools": [
+      "task_manager",
+      "messaging"
+    ],
+    "permissions": [
+      "assign_tasks",
+      "review_work"
+    ],
+    "room_preferences": {
+      "comms": 6,
+      "cafeteria": 2,
+      "overseer": 1
+    }
+  },
+  "researcher": {
+    "department": "Research",
+    "work_room": "research",
+    "home_room": "quarters",
+    "skills": [
+      "investigation",
+      "source evaluation",
+      "summarizing",
+      "report writing"
+    ],
+    "tools": [
+      "web_search",
+      "web_fetch",
+      "knowledge_search",
+      "write_report"
+    ],
+    "permissions": [
+      "read_knowledge",
+      "external_research"
+    ],
+    "room_preferences": {
+      "archives": 4,
+      "research": 2,
+      "cafeteria": 2,
+      "comms": 1
+    }
+  },
+  "archivist": {
+    "department": "Archives",
+    "work_room": "archives",
+    "home_room": "quarters",
+    "skills": [
+      "cataloguing",
+      "metadata",
+      "deduplication",
+      "retrieval"
+    ],
+    "tools": [
+      "knowledge_search",
+      "document_ingest",
+      "metadata_edit"
+    ],
+    "permissions": [
+      "read_knowledge",
+      "manage_documents",
+      "propose_knowledge"
+    ],
+    "room_preferences": {
+      "archives": 5,
+      "cafeteria": 2,
+      "comms": 1
+    }
+  },
+  "engineer": {
+    "department": "Engineering",
+    "work_room": "engineering",
+    "home_room": "quarters",
+    "skills": [
+      "programming",
+      "debugging",
+      "testing",
+      "systems"
+    ],
+    "tools": [
+      "code_read",
+      "code_write",
+      "run_tests_sandboxed"
+    ],
+    "permissions": [
+      "read_project_files",
+      "write_sandbox"
+    ],
+    "room_preferences": {
+      "engineering": 3,
+      "server": 3,
+      "cafeteria": 2
+    }
+  },
+  "inspector": {
+    "department": "Inspection",
+    "work_room": "inspection",
+    "home_room": "quarters",
+    "skills": [
+      "fact checking",
+      "consistency review",
+      "testing",
+      "risk spotting"
+    ],
+    "tools": [
+      "knowledge_search",
+      "review_checklist",
+      "run_tests_sandboxed"
+    ],
+    "permissions": [
+      "read_knowledge",
+      "review_work"
+    ],
+    "room_preferences": {
+      "inspection": 3,
+      "archives": 2,
+      "cafeteria": 2
+    }
+  },
+  "marketer": {
+    "department": "Growth",
+    "work_room": "comms",
+    "home_room": "quarters",
+    "skills": [
+      "audience research",
+      "content hooks",
+      "SEO",
+      "short-form video ideas",
+      "email lists",
+      "launch plans"
+    ],
+    "tools": [
+      "knowledge_search",
+      "write_report"
+    ],
+    "permissions": [
+      "read_knowledge"
+    ],
+    "room_preferences": {
+      "comms": 4,
+      "cafeteria": 3,
+      "research": 1
+    }
+  },
+  "seller": {
+    "department": "Sales",
+    "work_room": "cafeteria",
+    "home_room": "quarters",
+    "skills": [
+      "pricing",
+      "offers",
+      "outreach scripts",
+      "freelance proposals",
+      "customer service"
+    ],
+    "tools": [
+      "knowledge_search",
+      "write_report"
+    ],
+    "permissions": [
+      "read_knowledge"
+    ],
+    "room_preferences": {
+      "cafeteria": 4,
+      "comms": 3,
+      "archives": 1
+    }
+  },
+  "receptionist": {
+    "department": "Front desk",
+    "work_room": "research",
+    "home_room": "quarters",
+    "skills": [
+      "filing",
+      "summarizing documents",
+      "keeping the Library in order",
+      "finding things fast"
+    ],
+    "tools": [
+      "knowledge_search",
+      "document_ingest",
+      "metadata_edit"
+    ],
+    "permissions": [
+      "read_knowledge",
+      "manage_documents"
+    ],
+    "room_preferences": {
+      "research": 6,
+      "archives": 2,
+      "cafeteria": 1
+    }
+  },
+  "child": {
+    "department": "Family",
+    "work_room": "comms",
+    "home_room": "quarters",
+    "skills": [
+      "playing",
+      "asking questions"
+    ],
+    "tools": [],
+    "permissions": [],
+    "room_preferences": {
+      "comms": 4,
+      "pond": 3,
+      "orchard": 2,
+      "cafeteria": 2
+    }
+  },
+  "_default_worker_schedule": [
+    {
+      "start": "00:00",
+      "end": "07:00",
+      "kind": "rest",
+      "room": "@home"
+    },
+    {
+      "start": "07:00",
+      "end": "07:45",
+      "kind": "break",
+      "room": "cafeteria"
+    },
+    {
+      "start": "07:45",
+      "end": "12:00",
+      "kind": "work",
+      "room": "@work"
+    },
+    {
+      "start": "12:00",
+      "end": "13:00",
+      "kind": "break",
+      "room": "cafeteria"
+    },
+    {
+      "start": "13:00",
+      "end": "17:00",
+      "kind": "work",
+      "room": "@work"
+    },
+    {
+      "start": "17:00",
+      "end": "18:30",
+      "kind": "free",
+      "room": "@preferred"
+    },
+    {
+      "start": "18:30",
+      "end": "19:30",
+      "kind": "break",
+      "room": "cafeteria"
+    },
+    {
+      "start": "19:30",
+      "end": "22:00",
+      "kind": "social",
+      "room": "@preferred"
+    },
+    {
+      "start": "22:00",
+      "end": "24:00",
+      "kind": "rest",
+      "room": "@home"
+    }
+  ]
+}
