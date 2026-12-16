@@ -180,10 +180,10 @@ def test_villagers_share_what_they_think_of_god(fast):
         fast["ollama"]["base_url"] = fake.url
         with Running(fast) as srv:
             v, god = srv.vault, srv.vault.god
+            from test_work import calm_pc
+            calm_pc(v)
             v.work.casual_enabled = True
             v.work.idea_gap_seconds = 10 ** 6
-            v.resources.assess = lambda: v.resources.latest
-            v.resources.level = "ok"
             v.loop.call_soon_threadsafe(v.work._spawn, "op", v.work.speak_mind(v.engine.characters["sam"], "god"))
             wait_for(lambda: god.opinions(), timeout=20)
             assert god.opinions()[0]["cid"] == "sam" and god.opinions()[0]["text"]
