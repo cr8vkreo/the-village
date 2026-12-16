@@ -249,3 +249,76 @@ def test_owner_walks_up_and_chats(fast):
             assert srv.req("GET", "/api/chat/ada")[1]["history"]
             srv.req("POST", "/api/chat/ada", {"end": True})
             assert "ada" not in v.work.directives
+
+
+def test_new_land_appears_beyond_the_map_when_everything_is_explored(fast):
+    with FakeOllama(delay=0.02) as fake:
+        fast["ollama"]["base_url"] = fake.url
+        with Running(fast) as srv:
+            v, god = srv.vault, srv.vault.god
+            v.work.casual_enabled = False
+            w0 = v.layout.width
+            st = god.state(); st["explored"] = ["east", "south", "southeast"]; god.save(st)
+            v.layout.set_explored(st["explored"])
+            new = god.explorable()
+            assert len(new) == 1 and new[0]["id"].startswith("land_")
+            assert v.layout.width > w0 or v.layout.height > 70
+            reg = new[0]
+            assert not v.layout.rooms[reg["landmark"]].spots           # under fog until explored
+            st = god.state(); st["explored"].append(reg["id"]); god.save(st)
+            v.layout.set_explored(st["explored"])
+            assert v.layout.rooms[reg["landmark"]].spots
+            assert god.free_lots()                                      # new building lots out there
+            _, s = srv.req("GET", "/api/state")
+            assert any(r["id"] == reg["id"] for r in s["layout"]["regions"])
+
+
+def test_creatures_and_gems_from_library_trips(fast):
+    with FakeOllama(delay=0.02) as fake:
+        fast["ollama"]["base_url"] = fake.url
+        with Running(fast) as srv:
+            v, god = srv.vault, srv.vault.god
+            v.work.casual_enabled = False
+            quest = {"id": "q9", "title": "Budget template shop", "idea": "Sell budget templates to freelancers."}
+            god.rng.random = lambda: 0.1                    # a creature (not a gem)
+            god.on_trip_find(v.engine.characters["ada"], quest)
+            e = v.db.one("SELECT id FROM god_events WHERE kind='find' AND status='open'")
+            ev = god.get_event(e["id"])
+            assert ev["data"]["type"] == "creature" and ev["data"]["element"] == "gold"
+            assert srv.req("POST", f"/api/god/decide/{e['id']}", {"option": "keep"})[0] == 200
+            cr = god.creatures()
+            assert len(cr) == 1 and cr[0]["finder"] == "ada"
+            _, g = srv.req("GET", "/api/god")
+            assert g["creatures"][0]["species"] == cr[0]["species"]
+            f0 = god.state()["favor"]
+            god.creature_income()
+            assert god.state()["favor"] > f0
+            # a gem of insight
+            god.rng.random = lambda: 0.7                    # a gem this time
+            ev = god._create("find", *god._card_find({"finder": "milo", "quest": quest}))
+            assert ev["data"]["type"] == "gem"
+            assert srv.req("POST", f"/api/god/decide/{ev['id']}", {"option": "keep"})[0] == 200
+            assert god.state()["insight_gems"][0]["idea"] == "Budget template shop"
+
+
+def test_librarian_asks_before_moving_a_file_out(fast):
+    with FakeOllama(delay=0.02) as fake:
+        fast["ollama"]["base_url"] = fake.url
+        with Running(fast) as srv:
+            v, god = srv.vault, srv.vault.god
+            v.work.casual_enabled = False
+            lib = v.library
+            lib.ensure()
+            f = lib.root / "Library" / "General" / "Old cat recipes.md"
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text("Recipes for cat food from 1998.")
+            lib.scan()
+            d = dict(v.db.one("SELECT id, path, title, summary FROM documents WHERE title='Old cat recipes'"))
+            god.propose_retire(v.engine.characters["iris"], d, "Nothing to do with making money online.")
+            e = v.db.one("SELECT id FROM god_events WHERE kind='retire' AND status='open'")
+            assert e and f.exists()                         # nothing moves without a yes
+            assert srv.req("POST", f"/api/god/decide/{e['id']}", {"option": "retire"})[0] == 200
+            assert not f.exists()
+            moved = lib.root / "Archive" / "Removed from Library" / "Old cat recipes.md"
+            assert moved.exists() and moved.read_text().startswith("Recipes")
+            assert not v.db.one("SELECT 1 FROM documents WHERE id=?", (d["id"],))

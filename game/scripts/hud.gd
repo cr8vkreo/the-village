@@ -14,6 +14,7 @@ signal focus_pressed
 signal files_pressed
 signal god_pressed
 signal walk_pressed
+signal villages_pressed
 
 const AMBER := Color("#ffd35a")
 const OK_C := Color("#6fdc7a")
@@ -203,6 +204,11 @@ func _ready() -> void:
 	walk_btn.tooltip_text = "Walk among the villagers as yourself (WASD / arrows). Press E near someone to talk."
 	walk_btn.pressed.connect(func(): walk_pressed.emit())
 	gh.add_child(walk_btn)
+	var vil := Button.new()
+	vil.text = "Villages"
+	vil.tooltip_text = "Switch village, found a new one, send residents between villages"
+	vil.pressed.connect(func(): villages_pressed.emit())
+	gh.add_child(vil)
 	var ann := Button.new()
 	ann.text = "Announce"
 	ann.tooltip_text = "Speak to the whole village"
@@ -331,6 +337,19 @@ func add_event(ev: Dictionary) -> void:
 
 var _quest_n := 0
 var _question_n := 0
+
+
+var _title_label: Label = null
+
+
+func set_village(name_: String) -> void:
+	if _title_label == null:
+		for c in get_child(0).find_children("*", "Label", true, false):
+			if c.text == "THE VILLAGE" or c.text.begins_with("THE "):
+				_title_label = c
+				break
+	if _title_label:
+		_title_label.text = name_.to_upper()
 
 
 func set_walking(on: bool) -> void:

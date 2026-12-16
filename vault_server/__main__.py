@@ -51,12 +51,16 @@ def main() -> None:
     except Exception:
         pass
     logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    cfg = load_config(args.config)
+    base_cfg = load_config(args.config)
+    from . import villages
+    current = villages.load()["current"]
+    cfg = villages.config_for(base_cfg, current if villages.get(current) else "home")
     host = args.host or cfg["server"]["host"]
     port = args.port or cfg["server"]["port"]
     detail = int(cfg["server"].get("console_detail", 2))
 
     vault = Vault(cfg)
+    vault.base_config = base_cfg
     vault.console = say
 
     def print_event(ev: dict) -> None:

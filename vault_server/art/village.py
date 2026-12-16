@@ -14,6 +14,7 @@ T = 16
 R = Rand(20261214)
 
 GRASS = [hexc("6fae4f"), hexc("79b957"), hexc("64a247"), hexc("86c25f")]
+THEME = "village"        # set by render(): "village", "city" or "vault" changes the ground, roads, trees and wilds
 DIRT = hexc("cfa76a")
 DIRT_D = hexc("b48a52")
 STONE = hexc("b9b2a2")
@@ -72,7 +73,34 @@ def _grass_tile() -> list:
     return _grass_cache["tile"]
 
 
+def _theme_tile() -> list:
+    """City: pale paving slabs. Vault: dark riveted metal plates. One 64 px tile, repeated."""
+    key = "tile-" + THEME
+    if key not in _grass_cache:
+        N = 64
+        cv = Canvas(N, N)
+        for y in range(N):
+            for x in range(N):
+                if THEME == "city":
+                    base = hexc("b8b4aa") if ((x // 32) + (y // 16)) % 2 else hexc("c2beb4")
+                    col = shade(base, -0.18) if x % 32 == 0 or y % 16 == 0 else shade(base, (R.at(x, y, 5) - 0.5) * 0.06)
+                else:
+                    base = hexc("3a3f4a")
+                    col = shade(base, -0.25) if x % 32 == 0 or y % 32 == 0 else shade(base, (R.at(x, y, 5) - 0.5) * 0.08)
+                    if (x % 32, y % 32) in ((3, 3), (28, 3), (3, 28), (28, 28)):
+                        col = hexc("6a7080")
+                cv.px[y * N + x] = col
+        _grass_cache[key] = cv.px
+    return _grass_cache[key]
+
+
 def grass(cv: Canvas, x0: int, y0: int, x1: int, y1: int) -> None:
+    if THEME in ("city", "vault"):
+        tile, N = _theme_tile(), 64
+        for y in range(y0, y1):
+            row = tile[(y % N) * N:(y % N) * N + N]
+            cv.px[y * cv.w + x0:y * cv.w + x1] = (row * ((x1 // N) + 2))[x0 % N:x0 % N + (x1 - x0)]
+        return
     tile, N = _grass_tile(), GRASS_TILE
     for y in range(y0, y1):
         row = tile[(y % N) * N:(y % N) * N + N]
@@ -95,6 +123,22 @@ def grass(cv: Canvas, x0: int, y0: int, x1: int, y1: int) -> None:
 
 def dirt(cv: Canvas, rx: int, ry: int, rw: int, rh: int, base: Color = DIRT) -> None:
     x0, y0, x1, y1 = rx * T, ry * T, (rx + rw) * T, (ry + rh) * T
+    if THEME in ("city", "vault") and base == DIRT:          # streets / glowing walkways
+        horiz = rw >= rh
+        for y in range(y0, y1):
+            for x in range(x0, x1):
+                if THEME == "city":
+                    col = shade(hexc("4a4d55"), (R.at(x, y, 21) - 0.5) * 0.08)
+                    mid = (y - y0 == (y1 - y0) // 2) if horiz else (x - x0 == (x1 - x0) // 2)
+                    if mid and ((x if horiz else y) // 8) % 2 == 0:
+                        col = hexc("e8e2c8")
+                else:
+                    col = hexc("262a33")
+                    edge = (y - y0 in (0, y1 - y0 - 1)) if horiz else (x - x0 in (0, x1 - x0 - 1))
+                    if edge:
+                        col = hexc("4fd8e8")
+                cv.px[y * cv.w + x] = col
+        return
     for y in range(y0, y1):
         for x in range(x0, x1):
             edge = min(x - x0, y - y0, x1 - 1 - x, y1 - 1 - y)
@@ -169,7 +213,22 @@ def water(cv: Canvas, rx: int, ry: int, rw: int, rh: int, t: float = 0.0) -> Non
 
 # ------------------------------------------------------------------ nature
 def tree(cv: Canvas, cx: int, cy: int, r: int, tint: float = 0.0) -> None:
-    """A round leafy tree; (cx, cy) = centre of the canopy."""
+    """A round leafy tree; (cx, cy) = centre of the canopy. In a city: a street tree in a planter;
+    in a vault: a glowing crystal pillar."""
+    if THEME == "vault":
+        h = r + 6
+        cv.disc(cx + 1, cy + r + 4, r * 0.6, (0, 0, 0, 60))
+        for i, col in enumerate((hexc("2a6a8a"), hexc("3fa8c8"), hexc("8ae8f8"))):
+            w = max(1, 4 - i)
+            cv.rect(cx - w, cy - h + i * 3, cx + w, cy + r + 3, col)
+        cv.rect(cx - 6, cy + 2, cx - 3, cy + r + 3, hexc("3fa8c8"))
+        cv.rect(cx + 3, cy + 5, cx + 5, cy + r + 3, hexc("2a6a8a"))
+        cv.set(cx, cy - h + 1, hexc("ffffff"))
+        return
+    if THEME == "city":
+        cv.rect(cx - 6, cy + r - 2, cx + 5, cy + r + 4, hexc("7a5a48"))
+        cv.hline(cx - 6, cx + 5, cy + r - 2, hexc("9a7a68"))
+        r = max(5, r - 3)
     base = shade(hexc("3f8a46"), tint)
     cv.rect(cx - 2, cy + r - 3, cx + 1, cy + r + 4, WOOD_D)
     cv.vline(cx - 2, cy + r - 3, cy + r + 4, shade(WOOD_D, -0.1))
@@ -213,6 +272,57 @@ def forest(cv: Canvas, w: int, h: int, border: int) -> None:
     for x, y in spots:
         tree(cv, x + int(R.at(x, y, 3) * 6) - 3, y + int(R.at(x, y, 4) * 6) - 3, 9 + int(R.at(x, y, 5) * 4),
              (R.at(x, y, 6) - 0.5) * 0.08)
+
+
+def wilds(cv: Canvas, tiles) -> None:
+    """Untouched wild forest (land nobody has claimed yet): a dark floor under a dense canopy.
+    City: blocks of rooftops nobody has moved into. Vault: solid bedrock."""
+    tiles = set(map(tuple, tiles))
+    if THEME in ("city", "vault"):
+        for tx, ty in tiles:
+            for y in range(ty * T, ty * T + T):
+                for x in range(tx * T, tx * T + T):
+                    if THEME == "city":
+                        blk = ((x // 48) * 7 + (y // 40) * 3) % 4
+                        roof = [hexc("6e5a52"), hexc("5e6168"), hexc("6e665a"), hexc("565e66")][blk]
+                        col = hexc("2e2e34") if x % 48 < 3 or y % 40 < 3 else shade(roof, -0.1 if (y % 40) > 30 else 0)
+                    else:
+                        n = noise(x, y, 9, 8)
+                        col = shade(hexc("2c2a30"), (n - 0.5) * 0.4)
+                    cv.px[y * cv.w + x] = col
+        return
+    floor = hexc("2a5a32")
+    for tx, ty in tiles:
+        cv.rect(tx * T, ty * T, tx * T + T - 1, ty * T + T - 1, floor)
+    canopy = sorted(((tx, ty) for tx, ty in tiles if (tx + ty * 3) % 2 == 0), key=lambda p: p[1])
+    for tx, ty in canopy:
+        tree(cv, tx * T + 8 + int(R.at(tx, ty, 41) * 8) - 4, ty * T + 4 + int(R.at(tx, ty, 42) * 6),
+             10 + int(R.at(tx, ty, 43) * 4), (R.at(tx, ty, 44) - 0.5) * 0.1 - 0.15)
+
+
+def wild_tile(n: int = 256, theme: str = "village") -> Canvas:
+    """A seamless patch of the same wild forest, repeated beyond the edges of the map in the game."""
+    global THEME
+    THEME = theme
+    if theme in ("city", "vault"):
+        cv = Canvas(n * 2, n * 2)
+        wilds(cv, [(x, y) for x in range(n * 2 // T) for y in range(n * 2 // T)])
+        out = Canvas(n, n)
+        for y in range(n):
+            out.px[y * n:(y + 1) * n] = cv.px[y * cv.w:y * cv.w + n]
+        THEME = "village"
+        return out
+    cv = Canvas(n, n, hexc("2a5a32"))
+    pts = [(x, y) for y in range(-16, n + 16, 16) for x in range(-16, n + 16, 16) if (x // 16 + y // 16 * 3) % 2 == 0]
+    for x, y in sorted(pts, key=lambda p: p[1]):
+        px = x + 8 + int(R.at(x % n, y % n, 41) * 8) - 4
+        py = y + 4 + int(R.at(x % n, y % n, 42) * 6)
+        r = 10 + int(R.at(x % n, y % n, 43) * 4)
+        for ox in (-n, 0, n):                       # draw wrapped copies so the tile joins seamlessly
+            for oy in (-n, 0, n):
+                if -20 < px + ox < n + 20 and -20 < py + oy < n + 20:
+                    tree(cv, px + ox, py + oy, r, -0.15)
+    return cv
 
 
 # ------------------------------------------------------------------ buildings
@@ -546,6 +656,15 @@ def ring_trees(cv: Canvas, v: dict) -> None:
 
 
 def render(layout: dict) -> Canvas:
+    global THEME
+    THEME = layout.get("theme", "village")
+    try:
+        return _render(layout)
+    finally:
+        THEME = "village"
+
+
+def _render(layout: dict) -> Canvas:
     W, H = layout["width"] * T, layout["height"] * T
     cv = Canvas(W, H)
     grass(cv, 0, 0, W, H)
@@ -558,7 +677,7 @@ def render(layout: dict) -> Canvas:
         keep |= {(x, y) for x in range(lot["x"] - 1, lot["x"] + lot["w"] + 1) for y in range(lot["y"] - 1, lot["y"] + lot["h"] + 4)}
     trees_xy = {tuple(t) for t in layout.get("_trees", [])}
     for reg in layout.get("regions", []):
-        if reg.get("terrain") == "fields":
+        if reg.get("terrain") == "fields" and THEME == "village":
             for ty in range(reg["y"] + 1, reg["y"] + reg["h"] - 1):
                 for tx in range(reg["x"] + 1, reg["x"] + reg["w"] - 1):
                     # fields come in blocks of 5x3 tiles, like real plots of farmland
@@ -606,11 +725,39 @@ def render(layout: dict) -> Canvas:
         for yy in range(wtr["y"] * T - 3, wtr["y"] * T + 25, 4):
             cv.hline(dx, dx + 15, yy, WOOD_D)
     forest(cv, W, H, layout.get("border", 2))
+    wilds(cv, layout.get("_wild", []))
     if layout.get("village"):
         ring_trees(cv, layout["village"])
+    def theme_at(tx, ty):
+        for reg in layout.get("regions", []):
+            if reg["x"] <= tx < reg["x"] + reg["w"] and reg["y"] <= ty < reg["y"] + reg["h"]:
+                return reg.get("theme") or reg.get("terrain")
+        return None
     for tx, ty in sorted(trees_xy, key=lambda p: p[1]):
-        tree(cv, tx * T + 8 + int(R.at(tx, ty, 21) * 4) - 2, ty * T + 9, 8 + int(R.at(tx, ty, 22) * 3),
-             (R.at(tx, ty, 23) - 0.5) * 0.1)
+        th = theme_at(tx, ty)
+        px, py = tx * T + 8 + int(R.at(tx, ty, 21) * 4) - 2, ty * T + 9
+        if th == "hills" and R.at(tx, ty, 24) < 0.6:          # rocky hills: boulders instead of most trees
+            cv.disc(px + 1, py + 7, 7, OUT)
+            cv.disc(px, py + 6, 6.5, hexc("8a8680"))
+            cv.disc(px - 2, py + 4, 3.5, hexc("aaa69e"))
+            continue
+        tree(cv, px, py, 8 + int(R.at(tx, ty, 22) * 3), (R.at(tx, ty, 23) - 0.5) * 0.1 - (0.12 if th == "woods" else 0))
+        if th == "grove":                                     # fruit trees in blossom
+            for i in range(5):
+                a = R.at(tx, ty, 30 + i) * 6.28
+                cv.disc(px + math.cos(a) * 5, py + math.sin(a) * 5, 1.5,
+                        hexc("f5a3c0") if R.at(tx, ty, 29) < 0.5 else hexc("e8443a"))
+    for l in layout["locations"]:                             # landmarks in new land: a signpost and a fire ring
+        if l.get("kind") == "landmark":
+            sx, sy = (l["x"] + 1) * T, l["y"] * T + 4
+            cv.rect(sx + 6, sy, sx + 8, sy + 18, WOOD_D)
+            cv.rect(sx, sy + 2, sx + 15, sy + 7, hexc("b98a58"))
+            cv.hline(sx, sx + 15, sy + 7, WOOD_D)
+            fx, fy = (l["x"] + l["w"] - 2) * T, (l["y"] + 1) * T + 8
+            for i in range(8):
+                a = i * 0.785
+                cv.disc(fx + math.cos(a) * 6, fy + math.sin(a) * 4, 1.8, hexc("8a8680"))
+            cv.disc(fx, fy - 1, 2.5, hexc("e8a040"))
     built = {b.get("lot") for b in layout.get("buildings", []) if b.get("lot")}
     for lot in layout.get("lots", []):          # free building lots: four little stakes
         if lot["id"] in built:

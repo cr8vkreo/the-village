@@ -16,6 +16,7 @@ var history: VBoxContainer
 var honors: VBoxContainer
 var voices: VBoxContainer
 var friends: VBoxContainer
+var finds: VBoxContainer
 var time_btn: CheckButton
 signal changed(info: Dictionary)
 
@@ -96,6 +97,10 @@ func _ready() -> void:
 	body.add_child(_hint("Ideas that reached you, ideas you approved, finished work and your blessings. Click a villager on the map to Bless or Rebuke them."))
 	honors = VBoxContainer.new()
 	body.add_child(honors)
+	body.add_child(_title("Creatures and gems"))
+	body.add_child(_hint("Found on Library research trips. Kept creatures follow their finder and earn a little Favor each day; a kept gem of insight marks an idea you want explored."))
+	finds = VBoxContainer.new()
+	body.add_child(finds)
 	body.add_child(_title("Friendships and families"))
 	body.add_child(_hint("Friendship grows as they talk and give each other gifts (10 hearts is best friends). Close couples ask you for a wedding; married couples build a home and can start a family."))
 	friends = VBoxContainer.new()
@@ -197,6 +202,23 @@ func _show(d: Dictionary) -> void:
 		l.text = "%s %s: %s" % ["✓" if st == "done" else "•", str(b.get("name", "")), txt]
 		l.add_theme_color_override("font_color", Color(GOOD) if st == "done" else Color.WHITE)
 		buildings.add_child(l)
+	for c in finds.get_children():
+		c.queue_free()
+	var names := {}
+	for h in d.get("honors", []):
+		names[str(h.get("id"))] = str(h.get("name", "")).get_slice(" ", 0)
+	for cr in d.get("creatures", []):
+		var l := Label.new()
+		l.text = "• %s (%s %s), found by %s: from the idea \"%s\"" % [str(cr.get("species")), str(cr.get("rarity")),
+			str(cr.get("element")), names.get(str(cr.get("finder")), "?"), str(cr.get("idea"))]
+		finds.add_child(l)
+	for g in d.get("insight_gems", []):
+		var l := Label.new()
+		l.text = "◆ %s of insight: \"%s\"" % [str(g.get("gem")).capitalize(), str(g.get("idea"))]
+		l.add_theme_color_override("font_color", Color("#9fd8ff"))
+		finds.add_child(l)
+	if d.get("creatures", []).is_empty() and d.get("insight_gems", []).is_empty():
+		finds.add_child(_hint("Nothing found yet."))
 	for c in honors.get_children():
 		c.queue_free()
 	var rank := 0

@@ -171,7 +171,15 @@ class WorkManager:
         try:
             self._installed = {m.get("name") for m in await self.v.client.tags()}
         except Exception:  # noqa: BLE001
-            pass
+            return
+        # downloads the owner already approved (e.g. the children's small model): start them once the AI is up
+        for name in self.db.get_kv("settings", "approved_downloads", []) or []:
+            if name not in self._installed and (self.v.downloads.status.get(name) or {}).get("state") not in (
+                    "downloading", "verifying"):
+                try:
+                    self.v.start_download(name, True)
+                except Exception:  # noqa: BLE001
+                    pass
 
     def brain(self, char: dict) -> tuple[str, str]:
         if char.get("role") == "child" and not char.get("model"):

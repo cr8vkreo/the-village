@@ -32,6 +32,9 @@ func build(layout_: Dictionary) -> void:
 	VaultAPI.fetch_texture("/api/art/map.png", func(tex):
 		map_tex = tex
 		queue_redraw())
+	VaultAPI.fetch_texture("/api/art/wild.png", func(tex):
+		wild_tex = tex
+		queue_redraw())
 	VaultAPI.fetch_texture("/api/art/objects.png", func(tex):
 		obj_tex = tex
 		queue_redraw())
@@ -117,7 +120,15 @@ func draw_object(name_: String, tile_x: float, tile_y: float, modulate_: Color =
 	draw_texture_rect_region(obj_tex, Rect2(at, Vector2(f[2], f[3])), Rect2(f[0], f[1], f[2], f[3]), modulate_)
 
 
+var wild_tex: Texture2D
+
+
 func _draw() -> void:
+	if wild_tex:            # endless wild forest all around the map (no flat green anywhere)
+		texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+		var outside := bounds.grow(3000)
+		outside.position = (outside.position / 256.0).floor() * 256.0
+		draw_texture_rect(wild_tex, outside, true)
 	if map_tex:
 		draw_texture(map_tex, Vector2.ZERO)
 	else:

@@ -26,7 +26,8 @@ class Running:
     def __init__(self, cfg):
         self.port = free_port()
         self.vault = Vault(cfg)
-        self.server = uvicorn.Server(uvicorn.Config(create_app(self.vault), host="127.0.0.1", port=self.port,
+        self.app = create_app(self.vault)
+        self.server = uvicorn.Server(uvicorn.Config(self.app, host="127.0.0.1", port=self.port,
                                                     log_level="warning"))
         self.thread = threading.Thread(target=self.server.run, daemon=True)
 
@@ -41,6 +42,10 @@ class Running:
     def __exit__(self, *a):
         self.server.should_exit = True
         self.thread.join(10)
+
+    def vault_now(self):
+        """The running village (the owner may have switched to another one)."""
+        return self.app.state.vault
 
     def req(self, method, path, body=None):
         data = json.dumps(body).encode() if body is not None else None

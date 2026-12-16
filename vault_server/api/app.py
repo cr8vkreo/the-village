@@ -42,8 +42,9 @@ def create_app(vault: Vault | None = None, *, start_background: bool = True) -> 
         try:
             yield
         finally:
-            if v.started:
-                await v.stop()
+            cur = getattr(app.state, "vault", v)     # the owner may have switched villages meanwhile
+            if cur.started:
+                await cur.stop()
 
     def V(request: Request) -> Vault:
         return request.app.state.vault
@@ -70,6 +71,7 @@ def create_app(vault: Vault | None = None, *, start_background: bool = True) -> 
         snap = v.engine.snapshot()
         return JSONResponse({
             "clock": snap["clock"], "paused": snap["paused"], "occupancy": snap["occupancy"], "sky": snap["sky"],
+            "village_info": v.village,
             "runtime": snap["characters"],
             "layout": v.layout.to_dict(),
             "world": v.engine.life.objects(),
@@ -95,8 +97,8 @@ def create_app(vault: Vault | None = None, *, start_background: bool = True) -> 
                         yield f"data: {json.dumps(msg)}\n\n"
                     except asyncio.TimeoutError:
                         yield ": keepalive\n\n"
-                    if await request.is_disconnected():
-                        break
+                    if await request.is_disconnected() or request.app.state.vault is not v:
+                        break            # disconnected, or the owner switched to another village
             finally:
                 v.bus.unsubscribe(q)
                 v.viewer_changed(-1)
@@ -229,6 +231,10 @@ def create_app(vault: Vault | None = None, *, start_background: bool = True) -> 
     async def art_map(request):
         data = await asyncio.to_thread(V(request).art.map_png)
         return Response(data, media_type="image/png", headers={"Cache-Control": "no-cache"})
+
+    async def art_wild(request):
+        data = await asyncio.to_thread(V(request).art.wild_png)
+        return Response(data, media_type="image/png")
 
     async def art_objects(request):
         png, meta = await asyncio.to_thread(V(request).art.objects)
@@ -427,6 +433,58 @@ def create_app(vault: Vault | None = None, *, start_background: bool = True) -> 
         v = V(request)
         return JSONResponse({"relationships": v.god.relationships()})
 
+    # ---------- several villages ----------
+    async def villages_list(request):
+        from .. import villages
+        v = V(request)
+        reg = villages.load()
+        return JSONResponse({"current": v.village.get("slug", "home"), "villages": reg["villages"],
+                             "themes": villages.THEMES})
+
+    async def villages_create(request):
+        from .. import villages
+        data = await body(request) or {}
+        try:
+            return JSONResponse(villages.create(data.get("name", ""), data.get("theme", "village"),
+                                                data.get("purpose", "")))
+        except ValueError as e:
+            return err(str(e))
+
+    async def villages_switch(request):
+        """Save this village and wake another one up, without restarting anything else."""
+        from .. import villages
+        data = await body(request) or {}
+        slug = str(data.get("slug", ""))
+        old = V(request)
+        if not villages.get(slug):
+            return err("No such village", 404)
+        if slug == old.village.get("slug"):
+            return JSONResponse({"current": slug})
+        base = getattr(old, "base_config", None) or old.config
+        cfg = villages.config_for(base, slug)
+        old.bus.broadcast({"kind": "village_switching", "to": slug})
+        await asyncio.sleep(0.3)
+        await old.stop()
+        new = Vault(cfg)
+        new.base_config = base
+        new.console = old.console
+        new.bus.listeners.extend(l for l in old.bus.listeners if getattr(l, "__name__", "") == "print_event")
+        await new.start()
+        request.app.state.vault = new
+        vault_holder["vault"] = new
+        villages.set_current(slug)
+        return JSONResponse({"current": slug, "village": new.village})
+
+    async def villages_envoy(request):
+        from .. import villages
+        data = await body(request) or {}
+        try:
+            return JSONResponse(villages.send_envoy(V(request), str(data.get("cid", "")), str(data.get("to", ""))))
+        except KeyError:
+            return err("No such village", 404)
+        except (ValueError, Exception) as e:  # noqa: BLE001
+            return err(str(e))
+
     async def time_mode(request):
         v = V(request)
         data = await body(request) or {}
@@ -552,6 +610,7 @@ def create_app(vault: Vault | None = None, *, start_background: bool = True) -> 
         Route("/api/providers/{provider}/test", providers_test, methods=["POST"]),
         Route("/api/world", world, methods=["GET"]),
         Route("/api/art/map.png", art_map, methods=["GET"]),
+        Route("/api/art/wild.png", art_wild, methods=["GET"]),
         Route("/api/art/objects.png", art_objects, methods=["GET"]),
         Route("/api/art/objects.json", art_objects, methods=["GET"]),
         Route("/api/art/looks", art_looks, methods=["GET"]),
@@ -567,6 +626,10 @@ def create_app(vault: Vault | None = None, *, start_background: bool = True) -> 
         Route("/api/chat/{cid}", owner_chat, methods=["POST"]),
         Route("/api/chat/{cid}", owner_chat_history, methods=["GET"]),
         Route("/api/relationships", relationships, methods=["GET"]),
+        Route("/api/villages", villages_list, methods=["GET"]),
+        Route("/api/villages", villages_create, methods=["POST"]),
+        Route("/api/villages/switch", villages_switch, methods=["POST"]),
+        Route("/api/villages/envoy", villages_envoy, methods=["POST"]),
         Route("/api/files", files_info, methods=["GET"]),
         Route("/api/files/scan", files_scan, methods=["POST"]),
         Route("/api/files/doc/{did}", files_doc, methods=["GET"]),

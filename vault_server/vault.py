@@ -36,6 +36,8 @@ class Vault:
         self.config = config or load_config()
         self.db = Database(self.config["database"]["path"], self.config["database"]["backup_dir"])
         self.layout = Layout.load()
+        self.village = self.config.get("village") or {"slug": "home", "name": "The Village", "theme": "village"}
+        self.layout.data["theme"] = self.village.get("theme", "village")
         self.repo = CharacterRepo(self.db, self.layout)
         self.bus = EventBus(self.db, clock_fn=lambda: self.engine.clock.minutes if hasattr(self, "engine") else 0.0)
         self.engine = SimulationEngine(self.db, self.layout, self.repo, self.bus, self.config)
@@ -243,6 +245,12 @@ class Vault:
         seeded = self.repo.seed_if_empty()
         self.engine.load()
         self.db.set_kv("world_state", "clean_shutdown", False)
+        from . import villages
+        info = villages.get(self.village.get("slug", "home")) or {}
+        if info.get("new"):
+            villages.found(self, info)
+            self.bus.publish("system", f"{info['name']} founded: {info['purpose']}", importance=4)
+        villages.receive_envoys(self)
         if seeded:
             self.bus.publish("system", f"New village founded with {seeded} residents.", importance=3)
         elif not clean:

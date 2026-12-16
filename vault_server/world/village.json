@@ -580,7 +580,13 @@
     "h": 2,
     "to": "south"
    }
-  ]
+  ],
+  "chunk": [
+   0,
+   0
+  ],
+  "vx": 39,
+  "hy": 12
  },
  "regions": [
   {
@@ -588,12 +594,19 @@
    "name": "Whispering Woods",
    "x": 50,
    "y": 2,
-   "w": 48,
+   "w": 50,
    "h": 32,
    "terrain": "woods",
    "requires": [],
    "gate": "east_gate",
-   "blurb": "Old woods east of the village: firewood, berries and quiet clearings."
+   "blurb": "Old woods east of the village: firewood, berries and quiet clearings.",
+   "chunk": [
+    1,
+    0
+   ],
+   "vx": 72,
+   "hy": 12,
+   "landmark": "woods_clearing"
   },
   {
    "id": "south",
@@ -605,14 +618,21 @@
    "terrain": "fields",
    "requires": [],
    "gate": "south_gate",
-   "blurb": "Wide open fields south of the village: room for big buildings."
+   "blurb": "Wide open fields south of the village: room for big buildings.",
+   "chunk": [
+    0,
+    1
+   ],
+   "vx": 39,
+   "hy": 50,
+   "landmark": "fields_crossing"
   },
   {
    "id": "southeast",
    "name": "Riverlands",
    "x": 50,
    "y": 34,
-   "w": 48,
+   "w": 50,
    "h": 34,
    "terrain": "river",
    "requires": [
@@ -620,7 +640,14 @@
     "south"
    ],
    "gate": "south_gate",
-   "blurb": "A river, a lake and green meadows. Reachable once the woods or the fields are explored."
+   "blurb": "A river, a lake and green meadows. Reachable once the woods or the fields are explored.",
+   "chunk": [
+    1,
+    1
+   ],
+   "vx": 72,
+   "hy": 50,
+   "landmark": "riverbank"
   }
  ],
  "lots": [

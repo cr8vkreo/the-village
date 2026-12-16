@@ -23,6 +23,7 @@ from . import prompts as P
 log = logging.getLogger("vault.jobs")
 
 SCAN_EVERY = 30.0          # seconds between looks at the Village Files folder
+REVIEW_EVERY = 900          # the receptionist reviews one Library file every 15 minutes
 TRIP_GAP = 150.0           # seconds between two research trips
 ACKS = ["Thanks, I'll pass that on.", "Got it, that's going to the Overseer.", "Good one. Noted for tonight.",
         "Noted. I'll put it in front of the Overseer.", "Thanks. That one's on the list."]
@@ -54,6 +55,9 @@ class VillageJobs:
         if rec and "files:desk" not in running and now > self.desk_cooldown and not self.v.gateway.paused:
             if self.lib.inbox_files() or self.lib.needs_summary(1):
                 self.w._spawn("files:desk", self._desk(rec))
+            elif now > self.review_cooldown and "files:review" not in running:
+                self.review_cooldown = now + REVIEW_EVERY
+                self.w._spawn("files:review", self._review(rec))
         focus = self.w.focus()
         hour = (self.w.engine.clock.minutes % 1440) / 60
         day = int(self.w.engine.clock.minutes // 1440) + 1
@@ -136,6 +140,42 @@ class VillageJobs:
         finally:
             self.w.release(rec["id"], key)
 
+    # ------------------------------------------------------------------ is everything in the Library still useful?
+    review_cooldown = 0.0
+    RELEVANCE_SCHEMA = {"type": "object", "properties": {
+        "relevance": {"type": "integer", "minimum": 1, "maximum": 5,
+                      "description": "5 = very useful for the owner's goals, 1 = has nothing to do with them"},
+        "reason": {"type": "string", "description": "One sentence: why."}}, "required": ["relevance", "reason"]}
+
+    async def _review(self, rec: dict) -> None:
+        """The receptionist re-reads one Library file now and then. If it seems irrelevant to what the owner
+        wants, she ASKS him (a decision card) before moving it to the Archive. Nothing moves without a yes."""
+        god = getattr(self.v, "god", None)
+        if not god or not self._free(rec["id"]) or not self.w._idle_talk_allowed_for_trip():
+            return
+        checked = set(self.db.get_kv("world_state", "relevance_checked", []) or [])
+        d = next((r for r in self.db.all("SELECT id, title, summary, substr(body, 1, 1500) AS body, path FROM "
+                                         "documents WHERE folder='Library' AND summary IS NOT NULL ORDER BY added_at")
+                  if r["id"] not in checked), None)
+        if not d:
+            return
+        checked.add(d["id"])
+        self.db.set_kv("world_state", "relevance_checked", sorted(checked)[-2000:])
+        focus = self.w.focus()
+        goals = focus_mod.text(focus, focus["topic"])
+        try:
+            r = await self.w.ask(speaker=rec, schema=self.RELEVANCE_SCHEMA, priority=int(Priority.IDLE),
+                                 purpose="file-review", temperature=0.2, max_tokens=200,
+                                 prompt=f"You keep the owner's Library tidy. The owner's goals: {goals}\n"
+                                        f"What the owner says about himself: {self.lib.owner_context(500)}\n"
+                                        f"File: {d['path']}\nSummary: {d['summary']}\nStart: {d['body'][:800]}\n"
+                                        "How relevant is this file to what the owner wants? Be fair: background "
+                                        "knowledge, his own business files and anything he might reuse are relevant.")
+        except Exception:  # noqa: BLE001
+            return
+        if int(r.get("relevance") or 5) <= 2:
+            god.propose_retire(rec, d, str(r.get("reason", "")))
+
     # ------------------------------------------------------------------ solo research trips
     def _maybe_trip(self) -> None:
         if not self.w._idle_talk_allowed_for_trip():
@@ -196,6 +236,9 @@ class VillageJobs:
                                         how=f"came back from the Library with")
                       for i in ideas]
             stored = [q for q in stored if q]
+            god = getattr(self.v, "god", None)
+            if god and stored:
+                god.on_trip_find(c, stored[0])
             if res.get("question_for_owner"):
                 self.w._maybe_question(res, [c], None)
             self.bus.publish("trip", f"{first} came back from the Library: {str(res.get('findings', ''))[:220]}"

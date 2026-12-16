@@ -17,6 +17,8 @@ const GodPanel = preload("res://scripts/god_panel.gd")
 const SkyLayer = preload("res://scripts/sky_layer.gd")
 const Avatar = preload("res://scripts/avatar.gd")
 const ChatPanel = preload("res://scripts/chat_panel.gd")
+const CreatureNode = preload("res://scripts/creature.gd")
+const VillagesPanel = preload("res://scripts/villages_panel.gd")
 
 var map: Node2D
 var people: Node2D
@@ -33,6 +35,9 @@ var god_panel: PanelContainer
 var sky: Node2D
 var avatar: Node2D = null       # The GOD walking among the villagers (Walk mode)
 var chat: PanelContainer
+var pets := {}                  # creature id -> node following its finder
+var villages_panel: PanelContainer
+var village_slug := ""
 var residents := {}          # id -> Villager node
 var profiles := {}           # id -> profile dict (shared with the panels)
 var layout := {}
@@ -56,7 +61,7 @@ func _ready() -> void:
 			if arg.begins_with("--%s=" % key):
 				_shot[key] = arg.substr(key.length() + 3)
 	_started = Time.get_ticks_msec() / 1000.0
-	RenderingServer.set_default_clear_color(Color("#2f6a38"))
+	RenderingServer.set_default_clear_color(Color("#2a5a32"))
 	_init_ui_scale()
 
 	map = VillageMap.new()
@@ -102,6 +107,9 @@ func _ready() -> void:
 	hud.god_pressed.connect(func(): _close_panels(god_panel); god_panel.open())
 	chat = ChatPanel.new()
 	ui.add_child(chat)
+	villages_panel = VillagesPanel.new()
+	ui.add_child(villages_panel)
+	hud.villages_pressed.connect(func(): _close_panels(villages_panel); villages_panel.open())
 	hud.walk_pressed.connect(_toggle_walk)
 	god_panel.changed.connect(hud.set_god)
 	god_panel.changed.connect(_apply_badges)
@@ -128,7 +136,7 @@ func _ready() -> void:
 
 
 func _close_panels(except: Control) -> void:
-	for p in [ops, editor, quests, accounts, focus_panel, files_panel, god_panel]:
+	for p in [ops, editor, quests, accounts, focus_panel, files_panel, god_panel, villages_panel]:
 		if p != except:
 			p.visible = false
 
@@ -181,7 +189,28 @@ func _judge(cid: String, act: String) -> void:
 	dlg.canceled.connect(dlg.queue_free)
 
 
+func _apply_creatures(d: Dictionary) -> void:
+	var seen := {}
+	for c in d.get("creatures", []):
+		var id := str(c.get("id"))
+		seen[id] = true
+		if not pets.has(id):
+			var n = CreatureNode.new()
+			n.setup(c)
+			people.add_child(n)
+			pets[id] = n
+			var f = residents.get(str(c.get("finder")))
+			if f:
+				n.position = f.position
+		pets[id].follow = residents.get(str(c.get("finder")))
+	for id in pets.keys():
+		if not seen.has(id):
+			pets[id].queue_free()
+			pets.erase(id)
+
+
 func _apply_badges(d: Dictionary) -> void:
+	_apply_creatures(d)
 	var badges: Dictionary = d.get("badges", {})
 	for cid in residents:
 		residents[cid].set_badge(str(badges.get(cid, "")))
@@ -208,6 +237,17 @@ func _open_editor(cid: String) -> void:
 # ---------------------------------------------------------------- backend data
 func _on_state(state: Dictionary) -> void:
 	layout = state.get("layout", {})
+	var vi: Dictionary = state.get("village_info", {})
+	var slug := str(vi.get("slug", "home"))
+	if built and slug != village_slug:        # switched to another village: new map, new people
+		built = false
+		for id in pets.keys():
+			pets[id].queue_free()
+		pets.clear()
+		if avatar:
+			_toggle_walk()
+	village_slug = slug
+	hud.set_village(str(vi.get("name", "The Village")))
 	if layout.has("rooms"):
 		sky.bounds = Rect2(0, 0, float(layout.get("width", 100)) * map.T, float(layout.get("height", 70)) * map.T)
 		sky.set_lights(layout, map.T)
@@ -421,6 +461,7 @@ func _select(target: Dictionary) -> void:
 		if not bool(profiles.get(cid, {}).get("is_overseer", false)):
 			acts.append(["✦ Bless", func(): _judge(cid, "bless")])
 			acts.append(["Rebuke", func(): _judge(cid, "rebuke")])
+			acts.append(["Send to...", func(): villages_panel.send_envoy(cid, str(profiles.get(cid, {}).get("name", cid)), self)])
 		hud.set_info_actions(acts)
 		_load_recent(cid)
 	else:
@@ -524,6 +565,8 @@ func _screenshot_check() -> void:
 			_toggle_walk()
 		if _shot.has("talk"):
 			_talk_to(str(_shot["talk"]))
+		if _shot.get("panel", "") == "villages":
+			villages_panel.open()
 		if _shot.get("panel", "") == "god":
 			god_panel.open()
 		if _shot.get("panel", "") == "load":

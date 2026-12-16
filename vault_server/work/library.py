@@ -261,6 +261,22 @@ class Library:
         self._index(dest, self.rel(dest), st)
         return self.rel(dest)
 
+    def retire(self, did: str) -> str:
+        """Move a Library file the owner agreed is irrelevant into Archive/Removed from Library/ (never deleted;
+        the owner can move it back any time). Returns the new path."""
+        r = self.db.one("SELECT path, folder FROM documents WHERE id=?", (did,))
+        if not r or r["folder"] != LIBRARY:
+            raise ValueError("Only Library files can be moved out")
+        src = self.path(r["path"])
+        folder = self.root / ARCHIVE / "Removed from Library"
+        folder.mkdir(parents=True, exist_ok=True)
+        dest = self._unique(folder, src.name)
+        src.replace(dest)
+        self.db.execute("DELETE FROM documents WHERE id=?", (did,))
+        if self.fts:
+            self.db.execute("DELETE FROM documents_fts WHERE doc_id=?", (did,))
+        return self.rel(dest)
+
     # ------------------------------------------------------------------ reading
     def search(self, query: str, limit: int = 5, folders: tuple[str, ...] = INDEXED + ("Objectives",)) -> list[dict]:
         words = [w for w in re.findall(r"[A-Za-z0-9]{3,}", query.lower())][:12]

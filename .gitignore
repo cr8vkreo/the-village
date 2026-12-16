@@ -15,3 +15,5 @@ game-3d/.godot/
 *.db-shm
 .DS_Store
 Thumbs.db
+villages/
+config/villages.json

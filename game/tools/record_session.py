@@ -25,6 +25,8 @@ cfg = load_config(path=tmp / "none.toml", overrides={
     "database": {"path": str(tmp / "v.db"), "backup_dir": str(tmp / "b")},
     "simulation": {"seed": 99, "time_mode": "fast", "minutes_per_real_second": 3.0, "tick_seconds": 0.5},
 })
+if len(sys.argv) > 2:          # e.g. "city": record a city-themed village (for screenshots)
+    cfg["village"] = {"slug": "home", "name": sys.argv[2].capitalize() + " Test", "theme": sys.argv[2]}
 msgs = []
 with FakeOllama(delay=0.8) as fake:
     cfg["ollama"]["base_url"] = fake.url
@@ -115,6 +117,7 @@ with FakeOllama(delay=0.8) as fake:
             binary[f"/api/art/character/{cid}.png"] = base64.b64encode(raw(f"/api/art/character/{cid}.png")).decode()
         routes["/api/conversations?limit=40&between=ada,milo"] = srv.req("GET", "/api/conversations?limit=40&between=ada,milo")[1]
         binary["/api/art/map.png"] = base64.b64encode(raw("/api/art/map.png")).decode()
+        binary["/api/art/wild.png"] = base64.b64encode(raw("/api/art/wild.png")).decode()
         binary["/api/art/objects.png"] = base64.b64encode(raw("/api/art/objects.png")).decode()
         previews = {p: base64.b64encode(raw("/api/art/preview.png", {"appearance": {"preset": p}})).decode()
                     for p in characters.PRESETS}

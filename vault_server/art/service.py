@@ -12,7 +12,7 @@ from pathlib import Path
 
 from . import characters, objects, village
 
-ART_VERSION = "2"
+ART_VERSION = "4"
 
 
 class ArtService:
@@ -43,6 +43,10 @@ class ArtService:
     def map_png(self) -> bytes:
         h = hashlib.sha1((ART_VERSION + json.dumps(self.layout, sort_keys=True)).encode()).hexdigest()[:12]
         return self._cached(f"map-{h}.png", lambda: village.render(self.layout).png())
+
+    def wild_png(self) -> bytes:
+        theme = self.layout.get("theme", "village")
+        return self._cached(f"wild-{theme}-{ART_VERSION}.png", lambda: village.wild_tile(theme=theme).png())
 
     def objects(self) -> tuple[bytes, dict]:
         meta = None

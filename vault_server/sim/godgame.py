@@ -99,7 +99,8 @@ class GodGame:
                 "expeditions": st["expeditions"], "festival": st["festival_until"] > self.now_vm(),
                 "open_decisions": self.db.one("SELECT COUNT(*) n FROM god_events WHERE status='open'")["n"],
                 "buildings": self.buildings(), "stone": st.get("stone", 0), "gems": st.get("gems", {}),
-                "marriages": st.get("marriages", []),
+                "marriages": st.get("marriages", []), "creatures": st.get("creatures", []),
+                "insight_gems": st.get("insight_gems", []),
                 "badges": {cid: b for cid in chars if (b := self.badge(cid))}}
 
     def add(self, favor: int = 0, wood: int = 0, mood: int = 0, why: str = "") -> dict:
@@ -114,6 +115,8 @@ class GodGame:
     # ------------------------------------------------------------------ start-up: put the world back as it was
     def restore(self) -> None:
         st = self.state()
+        for land in st.get("frontier", []):          # land discovered beyond the old edge, in order
+            self.v.layout.extend(land)
         self.v.layout.set_explored(st["explored"])
         for b in self.db.all("SELECT * FROM village_buildings WHERE status='done'"):
             self._place_on_map(dict(b))
@@ -261,7 +264,32 @@ class GodGame:
         self.v.engine.room_names[bid] = b["name"]
 
     # ------------------------------------------------------------------ expeditions
+    def discover_land(self) -> dict | None:
+        """Everything explored: new land appears beyond the edge of the map (under fog), ready to explore."""
+        from ..world import frontier
+        st = self.state()
+        chunk = frontier.next_chunk(self.v.layout.data, set(st["explored"]), self.rng)
+        if not chunk:
+            return None
+        land = frontier.generate(self.v.layout.data, chunk, self.rng)
+        st.setdefault("frontier", []).append(land)
+        self.save(st)
+        self.v.layout.extend(land)
+        self.v.layout.set_explored(st["explored"])
+        self.v.engine.room_names.update({r.id: r.name for r in self.v.layout.rooms.values()})
+        self.bus.publish("god", f"Scouts glimpsed new land beyond the edge of the map: {land['region']['name']}. "
+                         "An expedition can explore it.", importance=3)
+        self.bus.broadcast({"kind": "map_changed"})
+        return land["region"]
+
     def explorable(self) -> list[dict]:
+        out = self._explorable()
+        if not out and not self.state()["expeditions"]:
+            if self.discover_land():
+                out = self._explorable()
+        return out
+
+    def _explorable(self) -> list[dict]:
         done = set(self.state()["explored"])
         going = {e["region"] for e in self.state()["expeditions"]}
         out = []
@@ -436,6 +464,7 @@ class GodGame:
         self.maybe_new_event()
         self.maybe_opinions()
         self.maybe_kid_ideas()
+        self.creature_income()
 
     def maybe_new_event(self, force_kind: str | None = None, data_hint: dict | None = None) -> dict | None:
         st = self.state()
@@ -447,9 +476,10 @@ class GodGame:
         makers = {"explore": self._card_explore, "build_site": self._card_build_site, "family": self._card_family,
                   "storm": self._card_storm, "festival": self._card_festival, "merchant": self._card_merchant,
                   "quarrel": self._card_quarrel, "miracle": self._card_miracle, "blessing": self._card_blessing,
-                  "temptation": lambda: self._card_temptation(data_hint), "wedding": self._card_wedding}
+                  "temptation": lambda: self._card_temptation(data_hint), "wedding": self._card_wedding,
+                  "find": lambda: self._card_find(data_hint), "retire": lambda: self._card_retire(data_hint)}
         weights = {"explore": 4, "build_site": 6, "family": 2, "storm": 2, "festival": 2, "merchant": 2,
-                   "quarrel": 2, "miracle": 2, "blessing": 2, "temptation": 1, "wedding": 3}
+                   "quarrel": 2, "miracle": 2, "blessing": 2, "temptation": 1, "wedding": 3, "find": 0, "retire": 0}
         kinds = [force_kind] if force_kind else list(weights)
         self.rng.shuffle(kinds)
         kinds.sort(key=lambda k: -weights[k] * self.rng.random())
@@ -943,3 +973,6 @@ for _name, _fn in list(vars(_Standing).items()):
 
 from .family import install as _install_family  # noqa: E402
 _install_family(GodGame)
+
+from .creatures import install as _install_creatures  # noqa: E402
+_install_creatures(GodGame)

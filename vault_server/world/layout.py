@@ -60,7 +60,7 @@ def _hash01(x: int, y: int, seed: int = 0) -> float:
     return (h & 0xFFFF) / 0x10000
 
 
-TREE_DENSITY = {"woods": 0.22, "fields": 0.03, "river": 0.06}
+TREE_DENSITY = {"woods": 0.22, "fields": 0.03, "river": 0.06, "hills": 0.08, "grove": 0.15}
 
 
 class Layout:
@@ -74,6 +74,7 @@ class Layout:
         self.trees: set[tuple[int, int]] = set()          # wild trees in the new lands (drawn and blocked)
         self.base_blocked = self._base_blocked()
         self.data["_trees"] = sorted([x, y] for x, y in self.trees)     # the map picture draws these too
+        self.data["_wild"] = sorted([x, y] for x, y in self.wild)
         self.rooms: dict[str, Room] = {}
         for r in data["locations"]:
             self._add_room(r)
@@ -106,6 +107,17 @@ class Layout:
         for r in list(d.get("buildings", [])) + list(d.get("water", [])):
             for x, y in self._rect_tiles(r):
                 blocked[y][x] = True
+        # the wilds: land that isn't the village or any region yet (dense forest; it becomes land later)
+        owned = [v] if v else []
+        owned += list(self.regions.values())
+        self.wild = set()
+        if v:
+            for y in range(self.height):
+                for x in range(self.width):
+                    if not blocked[y][x] and not any(o["x"] <= x < o["x"] + o["w"] and o["y"] <= y < o["y"] + o["h"]
+                                                     for o in owned):
+                        self.wild.add((x, y))
+                        blocked[y][x] = True
         # trees in the new lands: never on roads, lots, places or by the water
         keep_clear = set()
         for group in ("roads", "locations", "water"):
@@ -176,6 +188,28 @@ class Layout:
         for x, y in self._rect_tiles(b):
             self.base_blocked[y][x] = True
         self._add_room(yard)
+        self._rebuild()
+
+    def extend(self, land: dict) -> None:
+        """New land beyond the old edge (see frontier.py): the map grows, the new region starts under fog."""
+        d = self.data
+        if any(r["id"] == land["region"]["id"] for r in d.get("regions", [])):
+            return
+        d["width"], d["height"] = land["width"], land["height"]
+        self.width, self.height = land["width"], land["height"]
+        d.setdefault("regions", []).append(land["region"])
+        self.regions[land["region"]["id"]] = land["region"]
+        for key in ("roads", "water", "lots"):
+            d.setdefault(key, []).extend(land[key])
+        for loc in land["locations"]:
+            d["locations"].append(loc)
+            self._add_room(loc)
+        self.base_blocked = self._base_blocked()
+        for b in d["buildings"]:
+            for x, y in self._rect_tiles(b):
+                self.base_blocked[y][x] = True
+        d["_trees"] = sorted([x, y] for x, y in self.trees)
+        d["_wild"] = sorted([x, y] for x, y in self.wild)
         self._rebuild()
 
     def _spread_spots(self, room: Room) -> list[Spot]:
