@@ -72,6 +72,7 @@ class Layout:
         self.regions: dict[str, dict] = {r["id"]: r for r in data.get("regions", [])}
         self.explored: set[str] = set()
         self.trees: set[tuple[int, int]] = set()          # wild trees in the new lands (drawn and blocked)
+        self.felled: set[tuple[int, int]] = set()         # trees chopped down (no longer drawn or blocked)
         self.base_blocked = self._base_blocked()
         self.data["_trees"] = sorted([x, y] for x, y in self.trees)     # the map picture draws these too
         self.data["_wild"] = sorted([x, y] for x, y in self.wild)
@@ -129,7 +130,7 @@ class Layout:
         for reg in self.regions.values():
             dens = TREE_DENSITY.get(reg.get("terrain"), 0.05)
             for x, y in self._rect_tiles(reg):
-                if (x, y) in keep_clear or blocked[y][x]:
+                if (x, y) in keep_clear or blocked[y][x] or (x, y) in getattr(self, "felled", ()):
                     continue
                 edge = min(x - reg["x"], y - reg["y"], reg["x"] + reg["w"] - 1 - x, reg["y"] + reg["h"] - 1 - y)
                 if _hash01(x, y, 7) < dens + (0.12 if edge == 0 and reg.get("terrain") == "fields" else 0):
@@ -162,6 +163,35 @@ class Layout:
         self.blocked = blocked
         for room in self.rooms.values():
             room.spots = self._spread_spots(room)
+
+    # ---------- chopping trees ----------
+    def rocky(self, x: int, y: int) -> bool:
+        """In the rocky hills most 'trees' are drawn as boulders: those can't be chopped."""
+        from ..art.village import R
+        reg = self.regions.get(self.region_at(x, y) or "")
+        return bool(reg) and (reg.get("theme") or reg.get("terrain")) == "hills" and R.at(x, y, 24) < 0.6
+
+    def fell(self, x: int, y: int) -> bool:
+        """Take a tree off the map: it is no longer drawn or in the way. False if there's no tree there."""
+        if (x, y) not in self.trees or self.rocky(x, y):
+            return False
+        self.trees.discard((x, y))
+        self.felled.add((x, y))
+        self.base_blocked[y][x] = False
+        self.data["_trees"] = sorted([tx, ty] for tx, ty in self.trees)
+        self._rebuild()
+        return True
+
+    def restore_felled(self, tiles) -> None:
+        """At start-up: the trees chopped in earlier sessions stay chopped."""
+        for t in tiles or []:
+            x, y = int(t[0]), int(t[1])
+            self.felled.add((x, y))
+            if (x, y) in self.trees:
+                self.trees.discard((x, y))
+                self.base_blocked[y][x] = False
+        self.data["_trees"] = sorted([tx, ty] for tx, ty in self.trees)
+        self._rebuild()
 
     def set_explored(self, region_ids) -> None:
         self.explored = {r for r in region_ids if r in self.regions}
@@ -238,6 +268,9 @@ class Layout:
         d["regions"] = [{**r, "explored": r["id"] in self.explored} for r in self.regions.values()]
         # where the owner's avatar can walk: one string per row, "1" = walkable
         d["walk"] = ["".join("0" if b else "1" for b in row) for row in self.blocked]
+        # trees on the map that can be chopped (explored land only; boulders left out)
+        d["trees"] = sorted([x, y] for x, y in self.trees
+                            if (self.region_at(x, y) in self.explored) and not self.rocky(x, y))
         return d
 
     # ---------- where am I ----------

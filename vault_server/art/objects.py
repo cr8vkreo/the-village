@@ -17,6 +17,7 @@ NAMES = [
     "icon_book", "icon_money", "icon_talk", "icon_sleep",
     "icon_work", "icon_wait", "icon_flower", "icon_harvest",
     "site_0", "site_1", "site_2", "site_3", "icon_build", "icon_explore", "icon_party", "icon_play",
+    "stump_0", "stump_1", "logs", "icon_chop", "icon_mine", "icon_sweep", "icon_fix", "icon_stroll",
 ]
 
 
@@ -217,13 +218,64 @@ def d_icon2(c: Canvas, name: str) -> None:
         for dx, dy, col in ((-4, -3, "e05a7a"), (2, -3, "ffd24a"), (-1, 0, "4f9ad8"), (3, 1, "6abf4a"),
                             (-3, 2, "ffd24a"), (1, 3, "e05a7a")):
             c.set(16 + dx, 15 + dy, hexc(col))
+    elif kind == "chop":                                      # an axe
+        c.rect(15, 11, 16, 20, hexc("8a5a3a"))
+        c.rect(12, 11, 14, 14, hexc("9aa0ac"))
+        c.set(12, 11, hexc("dfe4ea"))
+    elif kind == "mine":                                      # a pickaxe
+        c.rect(15, 12, 16, 20, hexc("8a5a3a"))
+        c.hline(11, 20, 12, hexc("7d7f8a"))
+        c.set(11, 13, hexc("7d7f8a"))
+        c.set(20, 13, hexc("7d7f8a"))
+    elif kind == "sweep":                                     # a broom
+        c.vline(16, 10, 16, hexc("8a5a3a"))
+        c.rect(13, 17, 19, 19, hexc("e0b84a"))
+    elif kind == "fix":                                       # a wrench
+        c.rect(15, 13, 16, 20, hexc("7d7f8a"))
+        c.rect(13, 10, 18, 12, hexc("7d7f8a"))
+        c.set(15, 10, hexc("fff8e0"))
+        c.set(16, 10, hexc("fff8e0"))
+    elif kind == "stroll":                                    # footprints
+        for x, y in ((13, 17), (14, 18), (18, 12), (19, 13)):
+            c.set(x, y, hexc("3a3040"))
     else:                                                     # a ball
         c.disc(16, 15, 3, hexc("e05a7a"))
         c.set(15, 14, hexc("ffffff"))
 
 
+def d_stump(c: Canvas, name: str) -> None:
+    """What's left of a chopped tree; stage 1 has a green shoot coming back."""
+    bark, top, ring = hexc("6b4a2e"), hexc("d9b07a"), hexc("b8895a")
+    c.rect(11, 22, 20, 28, OUT)
+    c.rect(12, 23, 19, 28, bark)
+    c.vline(14, 24, 28, shade(bark, -0.08))
+    c.vline(17, 24, 27, shade(bark, -0.08))
+    c.rect(11, 20, 20, 23, OUT)
+    c.rect(12, 21, 19, 22, top)
+    c.hline(14, 17, 21, ring)
+    c.set(15, 22, ring)
+    c.set(16, 22, ring)
+    c.set(10, 28, bark)                                       # roots
+    c.set(21, 28, bark)
+    if _stage(name) == 1:
+        for dx, dy in ((0, 0), (0, -1), (-1, -2), (1, -3), (0, -2)):
+            c.set(18 + dx, 19 + dy, hexc("6abf5a"))
+
+
+def d_logs(c: Canvas, name: str) -> None:
+    """A small pile of chopped logs."""
+    bark, end, ring = hexc("7a5434"), hexc("e0b884"), hexc("b8895a")
+    for cx, cy in ((12, 25), (19, 25), (15.5, 21)):
+        c.disc(cx, cy, 3.6, OUT)
+        c.disc(cx, cy, 3.0, bark)
+        c.disc(cx, cy, 2.1, end)
+        c.set(int(cx), int(cy), ring)
+
+
 DRAW = {"tree": d_tree, "crop": d_crop, "flowers": d_flowers, "meal": d_meal, "site": d_site,
-        "icon_build": d_icon2, "icon_explore": d_icon2, "icon_party": d_icon2, "icon_play": d_icon2}
+        "stump": d_stump, "logs": d_logs, "icon_build": d_icon2, "icon_explore": d_icon2, "icon_party": d_icon2,
+        "icon_play": d_icon2, "icon_chop": d_icon2, "icon_mine": d_icon2, "icon_sweep": d_icon2, "icon_fix": d_icon2,
+        "icon_stroll": d_icon2}
 for _n in NAMES:
     if _n.startswith("icon_") and _n not in DRAW:
         DRAW[_n] = d_icon

@@ -103,6 +103,9 @@ class Handler(BaseHTTPRequestHandler):
             time.sleep(1.0)
             return self._json({"line": "Hey! Replay mode here, so this is a canned line, not a real model.",
                                "provider": "ollama", "model": data.get("model") or "gemma4:e4b", "seconds": 1.0})
+        if self.path == "/api/world/chop":
+            self._body()
+            return self._json({"ok": True, "wood": 3})
         if self.path == "/api/models/pull":
             data = self._body()
             return self._json({"name": data.get("name"), "state": "downloading", "percent": 0})

@@ -55,13 +55,14 @@ var _last_hit := {}
 
 # automated screenshots:  -- --shot=path.png --shot-delay=8 --select=ada --focus=cafeteria --ops=Orders --edit=rosa --zoom=3 --panel=quests|load
 var _shot := {}
+var _shot_pins := {}
 var _started := 0.0
 var _shot_prepared := false
 
 
 func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
-		for key in ["shot", "shot-delay", "select", "focus", "ops", "edit", "zoom", "panel", "between", "ui-scale", "hour", "weather", "walk", "talk", "inside"]:
+		for key in ["shot", "shot-delay", "select", "focus", "ops", "edit", "zoom", "panel", "between", "ui-scale", "hour", "weather", "walk", "talk", "inside", "acts", "chop"]:
 			if arg.begins_with("--%s=" % key):
 				_shot[key] = arg.substr(key.length() + 3)
 	_started = Time.get_ticks_msec() / 1000.0
@@ -321,8 +322,20 @@ func _apply_snapshot(snap: Dictionary, first: bool) -> void:
 		map.village = snap["village"]
 	var occ := {}
 	var inside_rows := []
+	var act_i := 0
 	for rt in snap.get("characters", []):
 		var cid := str(rt["id"])
+		if _shot.has("acts") and rt.get("inside") == null:     # screenshots: everyone busy with something
+			var acts: Array = ["chop_tree", "fish", "water_trees", "read", "mine", "sweep_square", "harvest",
+				"build", "cook", "watch_clouds", "festival", "feed_birds", "plant_crops", "money_ideas"]
+			rt["act"] = acts[act_i % acts.size()]
+			rt["state"] = "idle"
+			rt["bubble"] = null
+			if not _shot_pins.has(cid):
+				_shot_pins[cid] = [rt["x"], rt["y"]]
+			rt["x"] = _shot_pins[cid][0]
+			rt["y"] = _shot_pins[cid][1]
+			act_i += 1
 		if residents.has(cid):
 			residents[cid].set_runtime(rt, now, first)
 		var ins = rt.get("inside")
@@ -408,12 +421,52 @@ func _toggle_walk() -> void:
 	avatar = Avatar.new()
 	avatar.walk = layout.get("walk", [])
 	avatar.T = map.T
+	avatar.map = map
+	avatar.chop.connect(_chop_tree)
 	var start: Vector2 = map.rooms.get("comms", {}).get("center", map.bounds.get_center())
 	avatar.position = start
 	people.add_child(avatar)
 	cam.follow = true
 	cam.focus(start, 260.0)
 	hud.set_walking(true)
+
+
+## The GOD's third axe hit: the tree comes down (the backend gives the village the wood).
+func _chop_tree(tile: Vector2i) -> void:
+	var painted := false
+	for t in layout.get("trees", []):
+		if int(t[0]) == tile.x and int(t[1]) == tile.y:
+			painted = true
+	var away := 1.0 if (tile.x + 0.5) * map.T >= avatar.position.x else -1.0
+	map.fell_tree(tile.x, tile.y, map.tree_sprite_at(tile.x, tile.y), away)
+	if painted:
+		map.cover_tree(tile.x, tile.y)
+	VaultAPI.request_json(HTTPClient.METHOD_POST, "/api/world/chop", func(code, data):
+		var at := Vector2((tile.x + 0.5) * map.T, tile.y * map.T)
+		if code == 200 and data is Dictionary:
+			_float_text(at, "+%d wood" % int(data.get("wood", 0)))
+			map.refresh_world()
+		else:
+			map.covers.clear()
+			_float_text(at, str(data.get("error", "Couldn't chop it")) if data is Dictionary else "Couldn't chop it")
+		, JSON.stringify({"x": tile.x, "y": tile.y}))
+
+
+## A short message that floats up from a spot in the world and fades ("+3 wood").
+func _float_text(at: Vector2, text: String) -> void:
+	var l := Label.new()
+	l.text = text
+	l.z_index = 80
+	l.add_theme_font_size_override("font_size", 9)
+	l.add_theme_color_override("font_color", Color("#ffe27a"))
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	l.add_theme_constant_override("outline_size", 3)
+	people.add_child(l)
+	l.position = at - Vector2(l.get_minimum_size().x / 2.0, 10)
+	var tw := l.create_tween()
+	tw.tween_property(l, "position:y", l.position.y - 18.0, 1.4)
+	tw.parallel().tween_property(l, "modulate:a", 0.0, 0.6).set_delay(0.8)
+	tw.tween_callback(l.queue_free)
 
 
 func _talk_to(cid: String) -> void:
@@ -440,6 +493,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			and not cam._typing() and avatar.near_id != "":
 		_talk_to(avatar.near_id)
 		get_viewport().set_input_as_handled()
+		return
+	elif event is InputEventKey and event.pressed and not (event as InputEventKey).echo and avatar \
+			and (event as InputEventKey).keycode == KEY_F and not cam._typing() and not chat.visible:
+		if avatar.swing():
+			get_viewport().set_input_as_handled()
 		return
 	elif event is InputEventKey and event.pressed:
 		var k := (event as InputEventKey).keycode
@@ -595,8 +653,21 @@ func _screenshot_check() -> void:
 			focus_panel.open()
 		if _shot.get("panel", "") == "accounts":
 			accounts.open()
-		if _shot.has("walk"):
+		if _shot.has("walk") or _shot.has("chop"):
 			_toggle_walk()
+		if _shot.has("chop") and avatar:     # stand below the nearest choppable tree and keep swinging
+			var best := Vector2i(-1, -1)
+			var bd := 1e9
+			for tt in map.choppable_trees():
+				var c := Vector2((tt.x - 0.4) * map.T, (tt.y + 1.0) * map.T)
+				if avatar.can_walk(c) and c.distance_to(avatar.position) < bd:
+					bd = c.distance_to(avatar.position)
+					best = tt
+			if best.x >= 0:
+				avatar.position = Vector2((best.x - 0.4) * map.T, (best.y + 1.0) * map.T)
+				cam.focus(avatar.position, 160.0)
+				for i in int(_shot.get("chop", "1")):
+					get_tree().create_timer(delay * 0.3 + i * 0.45).timeout.connect(func(): avatar.swing())
 		if _shot.has("talk"):
 			_talk_to(str(_shot["talk"]))
 		if _shot.has("inside"):

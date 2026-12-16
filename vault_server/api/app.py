@@ -229,6 +229,17 @@ def create_app(vault: Vault | None = None, *, start_background: bool = True) -> 
         v = V(request)
         return JSONResponse({"objects": v.engine.life.objects(), "village": v.engine.life.stats()})
 
+    async def world_chop(request):
+        """The GOD, walking in the village, chops the tree on a tile: {x, y}."""
+        v = V(request)
+        data = await request.json()
+        try:
+            x, y = int(data["x"]), int(data["y"])
+        except (KeyError, TypeError, ValueError):
+            return JSONResponse({"error": "Send the tile as {x, y}."}, status_code=400)
+        res = v.engine.life.chop(x, y, v.engine.clock.minutes)
+        return JSONResponse(res, status_code=200 if res["ok"] else 409)
+
     async def art_map(request):
         data = await asyncio.to_thread(V(request).art.map_png)
         return Response(data, media_type="image/png", headers={"Cache-Control": "no-cache"})
@@ -683,6 +694,7 @@ def create_app(vault: Vault | None = None, *, start_background: bool = True) -> 
         Route("/api/providers/{provider}", providers_put, methods=["PUT"]),
         Route("/api/providers/{provider}/test", providers_test, methods=["POST"]),
         Route("/api/world", world, methods=["GET"]),
+        Route("/api/world/chop", world_chop, methods=["POST"]),
         Route("/api/art/map.png", art_map, methods=["GET"]),
         Route("/api/art/wild.png", art_wild, methods=["GET"]),
         Route("/api/art/objects.png", art_objects, methods=["GET"]),

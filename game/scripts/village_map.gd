@@ -21,7 +21,149 @@ var _time := 0.0
 var _font: Font
 
 
+# ---------------------------------------------------------------- effects (trees falling, chips, "+3 wood")
+var fx: Array = []                   # {kind, p (world px), t0, ...}
+var covers: Array = []               # painted trees just chopped: hidden until the new map picture arrives
+var _layout_trees := {}              # "x,y" -> true: trees painted on the map, to notice when one is chopped
+var _tree_objs := {}                 # object id -> [x, y] grown trees, to notice when one becomes a stump
+var _recent_falls := {}              # "x,y" -> time: falls already shown (no double fall)
+
+
+func _now() -> float:
+	return Time.get_ticks_msec() / 1000.0
+
+
+func add_fx(kind: String, p: Vector2, extra: Dictionary = {}) -> void:
+	var e := {"kind": kind, "p": p, "t0": _now()}
+	e.merge(extra)
+	fx.append(e)
+	queue_redraw()
+
+
+## A tree on tile (x, y) comes down: it topples sideways, leaves fly, and a puff of dust.
+func fell_tree(x: int, y: int, sprite_name: String = "tree_2", dir: float = 0.0) -> void:
+	var key := "%d,%d" % [x, y]
+	if _now() - float(_recent_falls.get(key, -99.0)) < 20.0:
+		return
+	_recent_falls[key] = _now()
+	var base := Vector2((x + 0.5) * T, (y + 1) * T)
+	if dir == 0.0:
+		dir = 1.0 if (x + y) % 2 == 0 else -1.0
+	add_fx("fall", base, {"sprite": sprite_name, "dir": dir})
+	add_fx("leaves", base + Vector2(0, -16))
+
+
+## Hide a painted tree right away (the map picture without it is still being drawn).
+func cover_tree(x: int, y: int) -> void:
+	if map_tex == null:
+		return
+	var dest := Rect2(x * T - 5, y * T - 5, T + 10, T + 14)
+	# copy ground from the nearest open tile so the hole looks like grass
+	for off in [Vector2i(0, 2), Vector2i(0, -2), Vector2i(2, 0), Vector2i(-2, 0), Vector2i(0, 3)]:
+		var sx: int = x + off.x
+		var sy: int = y + off.y
+		if _walkable(sx, sy) and not _layout_trees.has("%d,%d" % [sx, sy]):
+			covers.append({"dest": dest, "src": Rect2(dest.position + Vector2(off) * T, dest.size)})
+			queue_redraw()
+			return
+
+
+func _walkable(x: int, y: int) -> bool:
+	var walk: Array = layout.get("walk", [])
+	if y < 0 or y >= walk.size():
+		return false
+	var row: String = walk[y]
+	return x >= 0 and x < row.length() and row[x] == "1"
+
+
+func _draw_fx() -> void:
+	var now := _now()
+	var keep: Array = []
+	for e in fx:
+		var age: float = now - float(e["t0"])
+		var p: Vector2 = e["p"]
+		match str(e["kind"]):
+			"fall":
+				if age > 1.6:
+					continue
+				var k := clampf(age / 0.8, 0.0, 1.0)
+				var ang := k * k * 1.5 * float(e["dir"])            # speeds up as it goes over
+				var alpha := 1.0 if age < 1.0 else 1.0 - (age - 1.0) / 0.6
+				_draw_sprite_rotated(str(e["sprite"]), p, ang, Color(1, 1, 1, alpha))
+				if age > 0.75 and age < 1.3:                            # thud: dust
+					var d := (age - 0.75) / 0.55
+					for i in 6:
+						var a := float(i) / 6.0 * PI
+						draw_circle(p + Vector2(float(e["dir"]) * 14.0 + cos(a) * (4.0 + d * 10.0), -2.0 - sin(a) * d * 5.0),
+							2.0 + d * 2.0, Color(0.85, 0.78, 0.62, 0.5 * (1.0 - d)))
+			"leaves", "chips":
+				if age > 0.9:
+					continue
+				var leaf := str(e["kind"]) == "leaves"
+				for i in 8:
+					var a := float(i) * 0.785 + float(hash(str(e["t0"]))) * 0.001
+					var sp := 10.0 + float(i % 3) * 5.0
+					var q := p + Vector2(cos(a) * sp * age * 2.0, sin(a) * sp * age * 1.2 + 30.0 * age * age)
+					var col := Color("#5fa84a") if leaf and i % 2 == 0 else (Color("#3f8a46") if leaf else Color("#d9b07a"))
+					draw_rect(Rect2(q, Vector2(2, 2) if leaf else Vector2(1.5, 1.5)), Color(col, 1.0 - age / 0.9))
+		keep.append(e)
+	fx = keep
+
+
+func _draw_sprite_rotated(name_: String, base: Vector2, angle: float, mod: Color) -> void:
+	if obj_tex == null or not obj_meta.has("frames") or not obj_meta["frames"].has(name_):
+		return
+	var f: Array = obj_meta["frames"][name_]
+	draw_set_transform(base, angle, Vector2.ONE)
+	draw_texture_rect_region(obj_tex, Rect2(Vector2(-16, -28), Vector2(f[2], f[3])), Rect2(f[0], f[1], f[2], f[3]), mod)
+	draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+
+
+## Trees that are gone since we last looked (chopped by someone): show them falling.
+func _notice_felled_layout(new_layout: Dictionary) -> void:
+	var now_trees := {}
+	for t in new_layout.get("trees", []):
+		now_trees["%d,%d" % [int(t[0]), int(t[1])]] = true
+	if not _layout_trees.is_empty():
+		for key in _layout_trees:
+			if not now_trees.has(key):
+				var xy: PackedStringArray = str(key).split(",")
+				fell_tree(int(xy[0]), int(xy[1]))
+	_layout_trees = now_trees
+
+
+func _notice_felled_objects(objs: Array) -> void:
+	var grown := {}
+	for o in objs:
+		if str(o["kind"]) == "tree" and int(o.get("stage", 0)) >= 1:
+			grown[str(o["id"])] = [int(o["x"]), int(o["y"]), int(o.get("stage", 1))]
+		elif str(o["kind"]) == "stump" and _tree_objs.has(str(o["id"])):
+			var xy: Array = _tree_objs[str(o["id"])]
+			fell_tree(xy[0], xy[1], "tree_%d" % xy[2])
+	_tree_objs = grown
+
+
+## The sprite a tree on this tile falls as: painted map trees look like a grown tree; planted ones by stage.
+func tree_sprite_at(x: int, y: int) -> String:
+	for o in objects:
+		if str(o["kind"]) == "tree" and int(o["x"]) == x and int(o["y"]) == y:
+			return "tree_%d" % clampi(int(o.get("stage", 2)), 1, 3)
+	return "tree_2"
+
+
+## Trees the GOD can chop: painted ones in the new lands and grown ones the villagers planted.
+func choppable_trees() -> Array:
+	var out: Array = []
+	for t in layout.get("trees", []):
+		out.append(Vector2i(int(t[0]), int(t[1])))
+	for o in objects:
+		if str(o["kind"]) == "tree" and int(o.get("stage", 0)) >= 1:
+			out.append(Vector2i(int(o["x"]), int(o["y"])))
+	return out
+
+
 func build(layout_: Dictionary) -> void:
+	_notice_felled_layout(layout_)
 	layout = layout_
 	rooms.clear()
 	_font = ThemeDB.fallback_font
@@ -30,7 +172,9 @@ func build(layout_: Dictionary) -> void:
 		var rect := Rect2(float(r["x"]) * T, float(r["y"]) * T, float(r["w"]) * T, float(r["h"]) * T)
 		rooms[str(r["id"])] = {"rect": rect, "data": r, "center": rect.get_center(), "width": rect.size.x}
 	VaultAPI.fetch_texture("/api/art/map.png", func(tex):
-		map_tex = tex
+		if tex:
+			map_tex = tex
+			covers.clear()
 		queue_redraw())
 	VaultAPI.fetch_texture("/api/art/wild.png", func(tex):
 		wild_tex = tex
@@ -85,6 +229,7 @@ func refresh_world() -> void:
 	VaultAPI.request_json(HTTPClient.METHOD_GET, "/api/world", func(code, data):
 		if code == 200 and data is Dictionary:
 			objects = data.get("objects", [])
+			_notice_felled_objects(objects)
 			village = data.get("village", {})
 			queue_redraw())
 
@@ -130,7 +275,7 @@ func set_server_status(online, jobs: int) -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
-	if int(_time * 4.0) != int((_time - delta) * 4.0):
+	if not fx.is_empty() or int(_time * 4.0) != int((_time - delta) * 4.0):
 		queue_redraw()
 
 
@@ -154,6 +299,8 @@ func _draw() -> void:
 		draw_texture_rect(wild_tex, outside, true)
 	if map_tex:
 		draw_texture(map_tex, Vector2.ZERO)
+		for c in covers:
+			draw_texture_rect_region(map_tex, c["dest"], c["src"])
 	else:
 		draw_rect(bounds, Color("#6fae4f"))
 		for rid in rooms:
@@ -191,6 +338,7 @@ func _draw() -> void:
 				c = Color("#ffc44a")
 			if on:
 				draw_rect(Rect2(rr.position.x + 40 + i * 6, rr.position.y - 36, 2, 2), c)
+	_draw_fx()
 	_draw_fog()
 	_draw_occupancy()
 	# place names

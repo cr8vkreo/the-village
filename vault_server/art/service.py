@@ -12,7 +12,7 @@ from pathlib import Path
 
 from . import characters, objects, village
 
-ART_VERSION = "4"
+ART_VERSION = "5"
 
 
 class ArtService:

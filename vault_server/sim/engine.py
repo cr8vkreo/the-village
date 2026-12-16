@@ -112,6 +112,7 @@ class SimulationEngine:
         self.life = VillageLife(db, layout, bus, random.Random(seed))
         self.life.sky = self.sky
         self.life.enabled = bool(self.cfg.get("village_life", True))
+        self.life.restore_felled()
 
     # ---------------- loading & persistence ----------------
     def load(self) -> None:
@@ -410,11 +411,18 @@ class SimulationEngine:
                 occ[rt.room_id].append(cid)
         return occ
 
+    def _acting(self, rt: "Runtime") -> str:
+        """The everyday activity a resident is busy with right now (so the game can act it out), or ''."""
+        cur = self.life.current.get(rt.character_id)
+        if not cur or rt.path or cur.get("started") is None or (rt.goal or {}).get("key") != cur.get("key"):
+            return ""
+        return cur["activity"]
+
     def snapshot(self) -> dict:
         return {
             "clock": self.clock.to_dict(), "paused": self.paused,
             "sky": self.sky.describe(self.clock.minutes),
-            "characters": [rt.public() for rt in self.runtime.values()],
+            "characters": [{**rt.public(), "act": self._acting(rt)} for rt in self.runtime.values()],
             "village": self.life.stats(),
             "occupancy": self.occupancy(),
         }

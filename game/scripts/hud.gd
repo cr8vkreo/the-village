@@ -208,7 +208,7 @@ func _ready() -> void:
 	gh.add_child(god_btn)
 	walk_btn = Button.new()
 	walk_btn.text = "Walk"
-	walk_btn.tooltip_text = "Walk among the villagers as yourself (WASD / arrows). Press E near someone to talk."
+	walk_btn.tooltip_text = "Walk among the villagers as yourself (WASD / arrows). Press E near someone to talk, F next to a tree to chop it."
 	walk_btn.pressed.connect(func(): walk_pressed.emit())
 	gh.add_child(walk_btn)
 	var vil := Button.new()

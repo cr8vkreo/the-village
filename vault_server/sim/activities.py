@@ -19,6 +19,9 @@ from .states import CharState
 
 TREE_STAGE_MINUTES = 8 * 60      # vault minutes for a tree to grow one stage (0 sapling .. 3 fruiting)
 CROP_STAGE_MINUTES = 3 * 60      # vault minutes per crop stage (0 seeds .. 3 ripe)
+STUMP_REGROW_MINUTES = 12 * 60   # a stump sprouts (stage 1), then grows back into a sapling
+WOOD_PER_TREE = 3                # wood a chopped tree gives the village
+KEEP_WILD_TREES = 5              # villagers never chop the last few grown trees
 MEALS_MAX = 6
 
 
@@ -48,6 +51,7 @@ ACTIVITIES = {a.id: a for a in [
     Activity("stroll", "@outdoors", 25, "Taking a walk"),
     Activity("pick_berries", "@edge", 35, "Picking berries at the edge of the woods"),
     Activity("gather_wood", "@edge", 40, "Gathering firewood"),
+    Activity("chop_tree", "@tree", 40, "Chopping down a tree"),
     Activity("watch_clouds", "@outdoors", 25, "Lying in the grass, watching the clouds"),
     Activity("sit_by_pond", "pond", 30, "Sitting by the pond"),
     Activity("sweep_square", "comms", 25, "Sweeping the Town Square"),
@@ -82,14 +86,15 @@ LEISURE = {"stroll", "watch_clouds", "sit_by_pond", "coffee", "feed_birds", "str
 WEIGHTS = {
     "work": {"money_ideas": 4, "plant_tree": 1, "plant_crops": 1, "tend_garden": 1,
              "harvest": 1, "flowers": 1, "read": 1, "plant_wild_tree": 1, "wild_flowers": 1, "stroll": 1,
-             "fix_fence": 1, "tinker": 1, "check_machines": 1, "tidy_archive": 1, "sweep_square": 1},
+             "fix_fence": 1, "tinker": 1, "check_machines": 1, "tidy_archive": 1, "sweep_square": 1,
+             "chop_tree": 1},
     "break": {"cook": 3, "fish": 1, "tend_garden": 1, "read": 1, "money_ideas": 1, "coffee": 2, "stroll": 2,
               "sit_by_pond": 1, "feed_birds": 1, "stretch": 1, "watch_clouds": 1},
     "free": {"plant_tree": 2, "plant_crops": 2, "tend_garden": 1, "harvest": 2, "cook": 2,
              "fish": 2, "flowers": 2, "read": 1, "money_ideas": 2, "plant_wild_tree": 2, "wild_flowers": 2,
              "stroll": 3, "pick_berries": 2, "gather_wood": 1, "watch_clouds": 1, "sit_by_pond": 1,
              "feed_birds": 1, "coffee": 1, "visit_cottages": 1, "stretch": 1, "fix_fence": 1, "tinker": 1,
-             "gaze_tree": 1, "forage": 2, "mine": 2},
+             "gaze_tree": 1, "forage": 2, "mine": 2, "chop_tree": 2},
 }
 MAX_WILD = {"tree": 16, "flowers": 22}     # the village fills up slowly, not into a jungle
 WEIGHTS["social"] = WEIGHTS["free"]
@@ -198,6 +203,9 @@ class VillageLife:
                 return False, None
             p = self._open_ground()
             return p is not None, p
+        if act_id == "chop_tree":
+            t = self.choppable()
+            return t is not None, [t["x"], t["y"]] if t else None
         if act_id == "build":
             site = self.god.site_for_work() if self.god else None
             return site is not None, None
@@ -247,6 +255,7 @@ class VillageLife:
                 weights["work_at_building"] = 2
                 if self.god.wood_needed():
                     weights["gather_wood"] = weights.get("gather_wood", 0) + 4
+                    weights["chop_tree"] = weights.get("chop_tree", 0) + 3
         if wet:                                             # bad weather: most people stay in
             for k in list(weights):
                 outdoors = ACTIVITIES[k].room in ("@outdoors", "@edge", "@site", "garden", "orchard", "pond", "comms")
@@ -263,7 +272,7 @@ class VillageLife:
         act = ACTIVITIES[act_id]
         room = char["work_room"] if act.room == "@work" else act.room
         extra = {}
-        if room in ("@outdoors", "@edge"):
+        if room in ("@outdoors", "@edge", "@tree"):
             room = "comms"        # out and about: counted as the village centre, but they go to the spot itself
         elif room == "@site":
             site = self.god.site_for_work()
@@ -363,6 +372,14 @@ class VillageLife:
             text = f"{first} came back with {'a basket of berries' if act == 'pick_berries' else 'an armful of firewood'}."
             if act == "pick_berries":
                 self.db.set_kv("world_state", "produce", self.stats()["produce"] + 1)
+        elif act == "chop_tree" and plot:
+            wood = self.fell_at(plot[0], plot[1], now)
+            if wood:
+                if self.god:
+                    self.god.add(wood=wood)
+                text = f"{first} chopped down a tree (+{wood} wood)."
+            else:
+                changed = False          # someone (maybe the GOD) got to it first
         elif act == "flowers" and plot:
             if not self.db.one("SELECT 1 FROM world_objects WHERE location_id='comms' AND x=? AND y=?", tuple(plot)):
                 self._add("flowers", "comms", plot, char["id"], now)
@@ -381,6 +398,62 @@ class VillageLife:
         if changed:
             self.bus.broadcast({"kind": "world_changed"})
 
+    # ---------- trees: chopping and regrowing ----------
+    def _stand_by(self, x: int, y: int) -> bool:
+        return self.layout.walkable(x, y + 1) or self.layout.walkable(x + 1, y)
+
+    def choppable(self) -> dict | None:
+        """A grown tree a villager may chop: wild trees out in the open (never the orchard's fruit trees, never
+        the last few), or trees in the explored new lands that someone can stand next to."""
+        busy = {tuple(c["plot"]) for c in self.current.values() if c.get("activity") == "chop_tree" and c.get("plot")}
+        grown = [dict(r) for r in self.db.all(
+            "SELECT * FROM world_objects WHERE kind='tree' AND location_id='wild' AND stage>=3")]
+        options = [{"x": r["x"], "y": r["y"], "id": r["id"]} for r in grown if (r["x"], r["y"]) not in busy] \
+            if len(grown) > KEEP_WILD_TREES else []
+        L = self.layout
+        options += [{"x": x, "y": y, "id": None} for x, y in L.trees
+                    if L.region_at(x, y) in L.explored and (x, y) not in busy and not L.rocky(x, y)
+                    and self._stand_by(x, y)]
+        return self.rng.choice(options) if options else None
+
+    def fell(self, obj_id: str, now: float) -> None:
+        """The tree comes down and leaves a stump, which grows back over time."""
+        self.db.execute("UPDATE world_objects SET kind='stump', stage=0, updated_at=? WHERE id=?", (now, obj_id))
+
+    def fell_at(self, x: int, y: int, now: float) -> int:
+        """Chop whatever tree stands on tile (x, y). Returns the wood it gives (0 = no tree there)."""
+        row = self.db.one("SELECT * FROM world_objects WHERE kind='tree' AND x=? AND y=?", (x, y))
+        if row:
+            if row["stage"] < 1:
+                return 0
+            self.fell(row["id"], now)
+            return WOOD_PER_TREE if row["stage"] >= 2 else 1
+        if self.layout.fell(x, y):                    # a tree painted on the map
+            felled = self.db.get_kv("world_state", "felled_trees", [])
+            felled.append([x, y])
+            self.db.set_kv("world_state", "felled_trees", felled)
+            self._add("stump", "wild", [x, y], "chop", now)
+            self.bus.broadcast({"kind": "map_changed"})
+            return WOOD_PER_TREE
+        return 0
+
+    def restore_felled(self) -> None:
+        self.layout.restore_felled(self.db.get_kv("world_state", "felled_trees", []))
+
+    def chop(self, x: int, y: int, now: float) -> dict:
+        """The GOD (walking in the village) chops the tree on tile (x, y). Any grown tree will do."""
+        row = self.db.one("SELECT stage FROM world_objects WHERE kind='tree' AND x=? AND y=?", (x, y))
+        if row and row["stage"] < 1:
+            return {"ok": False, "error": "That's only a sapling. Let it grow."}
+        wood = self.fell_at(x, y, now)
+        if not wood:
+            return {"ok": False, "error": "There's no tree there to chop."}
+        if self.god:
+            self.god.add(wood=wood)
+        self.bus.publish("village", f"The GOD chopped down a tree (+{wood} wood).", importance=1)
+        self.bus.broadcast({"kind": "world_changed"})
+        return {"ok": True, "wood": wood}
+
     def _add(self, kind: str, room: str, plot: list[int], who: str, now: float) -> None:
         self.db.execute("INSERT INTO world_objects(id, kind, location_id, x, y, stage, planted_at, updated_at, created_by)"
                         " VALUES (?,?,?,?,?,0,?,?,?)", ("o" + uuid.uuid4().hex[:8], kind, room, plot[0], plot[1], now, now, who))
@@ -396,6 +469,14 @@ class VillageLife:
                 if minutes_now - r["updated_at"] >= per:
                     self.db.execute("UPDATE world_objects SET stage=stage+1, updated_at=? WHERE id=?", (minutes_now, r["id"]))
                     grew = True
+        for r in self.db.all("SELECT id, stage, updated_at FROM world_objects WHERE kind='stump'"):
+            if minutes_now - r["updated_at"] >= STUMP_REGROW_MINUTES:
+                if r["stage"] == 0:          # a green shoot appears
+                    self.db.execute("UPDATE world_objects SET stage=1, updated_at=? WHERE id=?", (minutes_now, r["id"]))
+                else:                        # and becomes a sapling again
+                    self.db.execute("UPDATE world_objects SET kind='tree', stage=0, updated_at=? WHERE id=?",
+                                    (minutes_now, r["id"]))
+                grew = True
         meals = self.stats()["meals"]
         if meals and int(minutes_now) % 240 < 10 and self.db.get_kv("world_state", "meal_eaten_at", 0) < minutes_now - 200:
             self.db.set_kv("world_state", "meals", meals - 1)
