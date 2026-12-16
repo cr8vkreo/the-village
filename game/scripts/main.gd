@@ -15,6 +15,8 @@ const FocusPanel = preload("res://scripts/focus_panel.gd")
 const FilesPanel = preload("res://scripts/files_panel.gd")
 const GodPanel = preload("res://scripts/god_panel.gd")
 const SkyLayer = preload("res://scripts/sky_layer.gd")
+const Avatar = preload("res://scripts/avatar.gd")
+const ChatPanel = preload("res://scripts/chat_panel.gd")
 
 var map: Node2D
 var people: Node2D
@@ -29,6 +31,8 @@ var focus_panel: PanelContainer
 var files_panel: PanelContainer
 var god_panel: PanelContainer
 var sky: Node2D
+var avatar: Node2D = null       # The GOD walking among the villagers (Walk mode)
+var chat: PanelContainer
 var residents := {}          # id -> Villager node
 var profiles := {}           # id -> profile dict (shared with the panels)
 var layout := {}
@@ -48,7 +52,7 @@ var _shot_prepared := false
 
 func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
-		for key in ["shot", "shot-delay", "select", "focus", "ops", "edit", "zoom", "panel", "between", "ui-scale", "hour", "weather"]:
+		for key in ["shot", "shot-delay", "select", "focus", "ops", "edit", "zoom", "panel", "between", "ui-scale", "hour", "weather", "walk", "talk"]:
 			if arg.begins_with("--%s=" % key):
 				_shot[key] = arg.substr(key.length() + 3)
 	_started = Time.get_ticks_msec() / 1000.0
@@ -96,6 +100,9 @@ func _ready() -> void:
 	god_panel = GodPanel.new()
 	ui.add_child(god_panel)
 	hud.god_pressed.connect(func(): _close_panels(god_panel); god_panel.open())
+	chat = ChatPanel.new()
+	ui.add_child(chat)
+	hud.walk_pressed.connect(_toggle_walk)
 	god_panel.changed.connect(hud.set_god)
 	god_panel.changed.connect(_apply_badges)
 	VaultAPI.god_changed.connect(_refresh_god)
@@ -186,6 +193,8 @@ func _reload_map() -> void:
 		if code == 200 and data is Dictionary and data.has("layout"):
 			layout = data["layout"]
 			sky.set_lights(layout, map.T)
+			if avatar:
+				avatar.walk = layout.get("walk", [])
 			map.build(layout)
 			cam.bounds = map.bounds)
 
@@ -306,9 +315,46 @@ func _on_pause() -> void:
 	VaultAPI.control("resume" if bool(last_snapshot.get("paused", false)) else "pause")
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if _shot.has("shot"):
 		_screenshot_check()
+	if avatar:
+		avatar.step(delta, cam._typing() or chat.visible)
+		cam.follow_point(avatar.position)
+		var best := ""
+		var best_d := 34.0
+		for cid in residents:
+			var d: float = residents[cid].position.distance_to(avatar.position)
+			if d < best_d:
+				best_d = d
+				best = cid
+		avatar.set_near(best, str(profiles.get(best, {}).get("name", "")).get_slice(" ", 0) if best != "" else "")
+
+
+## Walk mode: The GOD's avatar appears in the Town Square. WASD / arrows walk; E talks to whoever is close.
+func _toggle_walk() -> void:
+	if avatar:
+		avatar.queue_free()
+		avatar = null
+		cam.follow = false
+		hud.set_walking(false)
+		chat.close_chat()
+		return
+	avatar = Avatar.new()
+	avatar.walk = layout.get("walk", [])
+	avatar.T = map.T
+	var start: Vector2 = map.rooms.get("comms", {}).get("center", map.bounds.get_center())
+	avatar.position = start
+	people.add_child(avatar)
+	cam.follow = true
+	cam.focus(start, 260.0)
+	hud.set_walking(true)
+
+
+func _talk_to(cid: String) -> void:
+	_close_panels(null)
+	chat.owner_name = str(hud.owner_name) if hud.owner_name != "" else "The GOD"
+	chat.open_chat(cid, str(profiles.get(cid, {}).get("name", cid)))
 
 
 # ---------------------------------------------------------------- selection
@@ -325,6 +371,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		if double and hit.get("kind", "") == "room":
 			cam.focus(map.rooms[hit["id"]]["center"], float(map.rooms[hit["id"]]["width"]) * 1.6)
 		_select(hit)
+	elif event is InputEventKey and event.pressed and avatar and (event as InputEventKey).keycode == KEY_E \
+			and not cam._typing() and avatar.near_id != "":
+		_talk_to(avatar.near_id)
+		get_viewport().set_input_as_handled()
+		return
 	elif event is InputEventKey and event.pressed:
 		var k := (event as InputEventKey).keycode
 		var ctrl := (event as InputEventKey).ctrl_pressed or (event as InputEventKey).meta_pressed
@@ -366,7 +417,7 @@ func _select(target: Dictionary) -> void:
 		return
 	if target.get("kind") == "character":
 		var cid := str(target["id"])
-		var acts := [["Edit", func(): _open_editor(cid)], ["Chat history", func(): ops.show_between(cid)]]
+		var acts := [["Talk", func(): _talk_to(cid)], ["Edit", func(): _open_editor(cid)], ["Chat history", func(): ops.show_between(cid)]]
 		if not bool(profiles.get(cid, {}).get("is_overseer", false)):
 			acts.append(["✦ Bless", func(): _judge(cid, "bless")])
 			acts.append(["Rebuke", func(): _judge(cid, "rebuke")])
@@ -469,6 +520,10 @@ func _screenshot_check() -> void:
 			focus_panel.open()
 		if _shot.get("panel", "") == "accounts":
 			accounts.open()
+		if _shot.has("walk"):
+			_toggle_walk()
+		if _shot.has("talk"):
+			_talk_to(str(_shot["talk"]))
 		if _shot.get("panel", "") == "god":
 			god_panel.open()
 		if _shot.get("panel", "") == "load":

@@ -477,6 +477,28 @@ def forbidden_tree(cv: Canvas, cx: int, cy: int) -> None:
         cv.set(int(fx) - 1, int(fy) - 1, hexc("fff2b0"))
 
 
+def mine_entrance(cv: Canvas, x: int, y: int) -> None:
+    """A rocky hillside with a timbered mine mouth and a cart."""
+    rockc, rock_d, rock_l = hexc("8a8680"), hexc("5e5a56"), hexc("aaa69e")
+    cv.disc(x + 24, y + 22, 30, OUT)
+    cv.disc(x + 24, y + 22, 29, rock_d)
+    cv.disc(x + 18, y + 16, 22, rockc)
+    cv.disc(x + 12, y + 10, 9, rock_l)
+    cv.rect(x + 14, y + 22, x + 34, y + 47, hexc("1a1418"))           # the dark mouth
+    cv.rect(x + 12, y + 20, x + 15, y + 47, WOOD_D)                    # timbers
+    cv.rect(x + 33, y + 20, x + 36, y + 47, WOOD_D)
+    cv.rect(x + 11, y + 18, x + 37, y + 22, hexc("8a5a3a"))
+    for i in range(4):                                                  # rails coming out
+        cv.hline(x + 16, x + 32, y + 40 + i * 3, hexc("5a4a40"))
+    cv.vline(x + 19, y + 38, y + 52, hexc("7d7f8a"))
+    cv.vline(x + 29, y + 38, y + 52, hexc("7d7f8a"))
+    cv.rect(x + 40, y + 40, x + 52, y + 48, hexc("6a6a72"))            # a cart with ore
+    cv.disc(x + 43, y + 49, 2, OUT)
+    cv.disc(x + 50, y + 49, 2, OUT)
+    for dx in (42, 46, 50):
+        cv.disc(x + dx, y + 39, 2, hexc("9a7ad0") if dx == 46 else rock_l)
+
+
 def stake(cv: Canvas, x: int, y: int) -> None:
     cv.rect(x, y - 5, x + 1, y, WOOD_D)
     cv.set(x, y - 6, hexc("f3e3b8"))
@@ -596,6 +618,9 @@ def render(layout: dict) -> Canvas:
         for sx, sy in ((lot["x"], lot["y"] + 1), (lot["x"] + lot["w"] - 1, lot["y"] + 1),
                        (lot["x"], lot["y"] + lot["h"]), (lot["x"] + lot["w"] - 1, lot["y"] + lot["h"])):
             stake(cv, sx * T + 7, sy * T)
+    mn = layout.get("mine")
+    if mn:
+        mine_entrance(cv, mn["x"] * T, mn["y"] * T)
     ft = layout.get("forbidden_tree")
     if ft:
         forbidden_tree(cv, ft["x"] * T + 8, ft["y"] * T + 2)

@@ -13,6 +13,7 @@ signal accounts_pressed
 signal focus_pressed
 signal files_pressed
 signal god_pressed
+signal walk_pressed
 
 const AMBER := Color("#ffd35a")
 const OK_C := Color("#6fdc7a")
@@ -37,6 +38,8 @@ var load_text: Label
 var toast_box: VBoxContainer
 var god_label: Label
 var god_btn: Button
+var walk_btn: Button
+var owner_name := ""
 
 
 func _ready() -> void:
@@ -195,6 +198,11 @@ func _ready() -> void:
 	god_btn.tooltip_text = "Decide what the villagers bring you, announce something to everyone, see their buildings"
 	god_btn.pressed.connect(func(): god_pressed.emit())
 	gh.add_child(god_btn)
+	walk_btn = Button.new()
+	walk_btn.text = "Walk"
+	walk_btn.tooltip_text = "Walk among the villagers as yourself (WASD / arrows). Press E near someone to talk."
+	walk_btn.pressed.connect(func(): walk_pressed.emit())
+	gh.add_child(walk_btn)
 	var ann := Button.new()
 	ann.text = "Announce"
 	ann.tooltip_text = "Speak to the whole village"
@@ -325,9 +333,18 @@ var _quest_n := 0
 var _question_n := 0
 
 
+func set_walking(on: bool) -> void:
+	walk_btn.text = "Stop walking" if on else "Walk"
+	walk_btn.add_theme_color_override("font_color", AMBER if on else Color.WHITE)
+
+
 func set_god(d: Dictionary) -> void:
-	god_label.text = "✦ Favor %d   Wood %d   Food %d   ♥ %d   ☺ %d/%d" % [int(d.get("favor", 0)), int(d.get("wood", 0)),
-		int(d.get("food", 0)), int(d.get("mood", 0)), int(d.get("population", 0)), int(d.get("max_population", 12))]
+	var gems := 0
+	for g in d.get("gems", {}).values():
+		gems += int(g)
+	god_label.text = "✦ Favor %d   Wood %d   Stone %d   Food %d   Gems %d   ♥ %d   ☺ %d/%d" % [int(d.get("favor", 0)),
+		int(d.get("wood", 0)), int(d.get("stone", 0)), int(d.get("food", 0)), gems, int(d.get("mood", 0)),
+		int(d.get("population", 0)), int(d.get("max_population", 12))]
 	var n := int(d.get("open_decisions", 0))
 	god_btn.text = "Decisions (%d)" % n if n > 0 else "Decisions"
 	god_btn.add_theme_color_override("font_color", AMBER if n > 0 else Color.WHITE)

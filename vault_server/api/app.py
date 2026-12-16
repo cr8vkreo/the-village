@@ -403,6 +403,30 @@ def create_app(vault: Vault | None = None, *, start_background: bool = True) -> 
         except ValueError as e:
             return err(str(e), 409)
 
+    async def owner_chat(request):
+        v = V(request)
+        cid = request.path_params["cid"]
+        data = await body(request) or {}
+        if data.get("end"):
+            v.work.end_owner_chat(cid)
+            return JSONResponse({"ended": True})
+        try:
+            return JSONResponse(await v.work.owner_chat(cid, str(data.get("text", ""))))
+        except KeyError:
+            return err("No such villager", 404)
+        except ValueError as e:
+            return err(str(e))
+        except Exception as e:  # noqa: BLE001  (AI offline etc.)
+            return err(f"{type(e).__name__}: {e}", 503)
+
+    async def owner_chat_history(request):
+        v = V(request)
+        return JSONResponse({"history": (v.db.get_kv("world_state", "owner_chat:" + request.path_params["cid"], []) or [])[-20:]})
+
+    async def relationships(request):
+        v = V(request)
+        return JSONResponse({"relationships": v.god.relationships()})
+
     async def time_mode(request):
         v = V(request)
         data = await body(request) or {}
@@ -540,6 +564,9 @@ def create_app(vault: Vault | None = None, *, start_background: bool = True) -> 
         Route("/api/announce", announce, methods=["POST"]),
         Route("/api/god/{act}/{cid}", god_judge, methods=["POST"]),
         Route("/api/time_mode", time_mode, methods=["PUT"]),
+        Route("/api/chat/{cid}", owner_chat, methods=["POST"]),
+        Route("/api/chat/{cid}", owner_chat_history, methods=["GET"]),
+        Route("/api/relationships", relationships, methods=["GET"]),
         Route("/api/files", files_info, methods=["GET"]),
         Route("/api/files/scan", files_scan, methods=["POST"]),
         Route("/api/files/doc/{did}", files_doc, methods=["GET"]),

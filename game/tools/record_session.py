@@ -62,11 +62,12 @@ with FakeOllama(delay=0.8) as fake:
         v.db.execute("DELETE FROM god_events")
         x, y = sorted(["ada", "milo"])
         v.db.execute("INSERT OR REPLACE INTO relationships(a_id, b_id, familiarity) VALUES (?,?,?)", (x, y, 0.8))
+        st = god.state(); st["marriages"] = [["ada", "milo"]]; god.save(st)
         god.have_child(v.engine.characters["ada"], v.engine.characters["milo"])
         st = god.state(); st["last_birth_vm"] = -5000; god.save(st)
         v.db.execute("INSERT OR REPLACE INTO relationships(a_id, b_id, familiarity) VALUES (?,?,?)",
                      tuple(sorted(["rosa", "theo"])) + (0.7,))
-        god._create("family", *god._card_family())
+        god._create("wedding", *god._card_wedding())
         god._create("storm", *god._card_storm())
         god.announce("This week: only ideas I can start for under $50. No ads, no cold calls.")
         stop = threading.Event()

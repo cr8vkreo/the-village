@@ -202,6 +202,8 @@ class Layout:
         d = {k: v for k, v in self.data.items() if k not in ("locations", "regions") and not k.startswith("_")}
         d["rooms"] = [r.to_dict() for r in self.rooms.values()]
         d["regions"] = [{**r, "explored": r["id"] in self.explored} for r in self.regions.values()]
+        # where the owner's avatar can walk: one string per row, "1" = walkable
+        d["walk"] = ["".join("0" if b else "1" for b in row) for row in self.blocked]
         return d
 
     # ---------- where am I ----------

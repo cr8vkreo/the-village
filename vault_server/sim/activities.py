@@ -64,6 +64,8 @@ ACTIVITIES = {a.id: a for a in [
     Activity("work_at_building", "@building", 45, "Working at"),
     Activity("festival", "comms", 40, "Dancing at the festival"),
     Activity("gaze_tree", "forbidden_tree", 20, "Staring at the Forbidden Tree"),
+    Activity("forage", "woods_clearing", 35, "Foraging in the woods"),
+    Activity("mine", "old_mine", 45, "Mining in the Old Mine"),
     # children (no AI: just play)
     Activity("play_tag", "comms", 20, "Playing tag"),
     Activity("butterflies", "@outdoors", 20, "Chasing butterflies"),
@@ -87,7 +89,7 @@ WEIGHTS = {
              "fish": 2, "flowers": 2, "read": 1, "money_ideas": 2, "plant_wild_tree": 2, "wild_flowers": 2,
              "stroll": 3, "pick_berries": 2, "gather_wood": 1, "watch_clouds": 1, "sit_by_pond": 1,
              "feed_birds": 1, "coffee": 1, "visit_cottages": 1, "stretch": 1, "fix_fence": 1, "tinker": 1,
-             "gaze_tree": 1},
+             "gaze_tree": 1, "forage": 2, "mine": 2},
 }
 MAX_WILD = {"tree": 16, "flowers": 22}     # the village fills up slowly, not into a jungle
 WEIGHTS["social"] = WEIGHTS["free"]
@@ -166,6 +168,9 @@ class VillageLife:
     # ---------- choosing what to do ----------
     def possible(self, act_id: str) -> tuple[bool, list[int] | None]:
         """Can this activity be done right now? Returns (yes, the plot to work at)."""
+        room = ACTIVITIES[act_id].room
+        if not room.startswith("@") and (room not in self.layout.rooms or not self.layout.rooms[room].spots):
+            return False, None        # a place out in land nobody has explored yet
         if act_id == "plant_tree":
             p = self._free_plot("orchard", "tree")
             return p is not None, p
@@ -220,6 +225,14 @@ class VillageLife:
         wet = self.sky and self.sky.weather().get("kind") in ("rain", "storm", "snow")
         if char.get("role") == "child":
             weights = dict(CHILD_WEIGHTS)
+            buddy = self.god.kid_play_partner(char["id"]) if self.god else None
+            if buddy and self.rng.random() < 0.6 and not wet:    # children play together
+                t = buddy["target"]
+                return {"activity": buddy["activity"], "block": base.key,
+                        "key": f"act:{char['id']}:{uuid.uuid4().hex[:6]}", "room": buddy["room"], "plot": None,
+                        "target": [t[0] + self.rng.uniform(-1.2, 1.2), t[1] + self.rng.uniform(-0.6, 0.6)] if t else None,
+                        "ends_at": None, "started": None,
+                        "label": f"{ACTIVITIES[buddy['activity']].doing} with {buddy['with']['name'].split()[0]}"}
         elif self.god and self.god.in_penance(char["id"]):
             from .godgame import PENANCE_CHORES
             weights = dict(PENANCE_CHORES)                  # rebuked: chores only, for a few hours

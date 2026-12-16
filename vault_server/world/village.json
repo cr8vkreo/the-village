@@ -385,6 +385,18 @@
    "y": 28,
    "w": 5,
    "h": 2
+  },
+  {
+   "id": "old_mine",
+   "name": "The Old Mine",
+   "kind": "mine",
+   "region": "east",
+   "purpose": "An old mine in the woods: stone and the odd gem.",
+   "capacity": 4,
+   "x": 89,
+   "y": 6,
+   "w": 6,
+   "h": 3
   }
  ],
  "plots": {
@@ -712,5 +724,9 @@
  "forbidden_tree": {
   "x": 45,
   "y": 27
+ },
+ "mine": {
+  "x": 91,
+  "y": 3
  }
 }

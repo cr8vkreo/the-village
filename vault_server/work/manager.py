@@ -153,7 +153,29 @@ class WorkManager:
     def god(self):
         return getattr(self.v, "god", None)
 
+    SMALL_MODELS = ["qwen3.5:0.8b", "qwen3:0.6b", "gemma3:270m", "llama3.2:1b", "qwen3.5:2b", "gemma3:1b"]
+    _installed: set = set()
+    _installed_checked = 0.0
+
+    def child_model(self) -> str:
+        """Children think with the smallest model installed (or the one the owner chose)."""
+        chosen = self.v.models().get("child")
+        if chosen:
+            return chosen
+        for m in self.SMALL_MODELS:
+            if m in self._installed:
+                return m
+        return self.v.models()["worker"]
+
+    async def _refresh_installed(self) -> None:
+        try:
+            self._installed = {m.get("name") for m in await self.v.client.tags()}
+        except Exception:  # noqa: BLE001
+            pass
+
     def brain(self, char: dict) -> tuple[str, str]:
+        if char.get("role") == "child" and not char.get("model"):
+            return "ollama", self.child_model()
         if self.god and not char.get("is_overseer") and self.god.has_fruit(char["id"]):
             # ate the forbidden fruit: thinks with the Overseer's mind for a while
             return brains.resolve({"is_overseer": True}, self.v.models())
@@ -299,6 +321,13 @@ class WorkManager:
         if self.engine.paused or self.v.gateway.paused:
             return
         now = time.time()
+        if now - self._installed_checked > 600:
+            self._installed_checked = now
+            self._spawn("installed-models", self._refresh_installed())
+        for cid, last in list(self.owner_chats.items()):
+            if now - last > 180:                   # The GOD walked away: back to their day
+                self.owner_chats.pop(cid, None)
+                self.release(cid, "chat:owner")
         for m in self.db.all("SELECT id, status FROM missions WHERE status IN ('planning','in_progress','reporting')"):
             mid = m["id"]
             if m["status"] == "planning" and f"plan:{mid}" not in self.running and self.retry_at.get(mid, 0) <= now:
@@ -859,6 +888,96 @@ class WorkManager:
             return False
         level = (getattr(self.v, "resources", None) and self.v.resources.level) or "ok"
         return level not in ("strained", "overloaded")      # the PC is struggling: no optional chatter
+
+    KID_SCHEMA = {"type": "object", "properties": {"title": {"type": "string"}, "idea": {"type": "string"},
+                                                   "message": {"type": "string"}}, "required": ["message"]}
+    PARENT_SCHEMA = {"type": "object", "properties": {"message": {"type": "string"},
+                                                      "good_idea": {"type": "boolean"}}, "required": ["message"]}
+
+    async def kid_idea(self, kid: dict, parent: dict) -> None:
+        """A child tells a parent an idea (smallest model). If the parent likes it, it goes to tonight's meeting."""
+        if self.talking(kid["id"]) or self.talking(parent["id"]) or not self._idle_talk_allowed_for_trip():
+            return
+        focus = self.focus()
+        topic = focus_mod.text(focus, focus["topic"])
+        try:
+            k = await self.ask(speaker=kid, schema=self.KID_SCHEMA, priority=int(Priority.IDLE), purpose="kid-idea",
+                               temperature=0.9, max_tokens=200,
+                               prompt=f"You are a child in the village. The grown-ups are working on: {topic}. Tell "
+                                      f"your parent {parent['name']} one simple, imaginative idea that might help, the "
+                                      "way a clever kid would. 'title' = a few words, 'idea' = the idea in one "
+                                      "sentence, 'message' = what you say out loud.")
+            said = clean_line(str(k.get("message", "")), [kid["name"]])
+            if not said:
+                return
+            self.bus.publish("message", f"{kid['name']} (to {parent['name'].split()[0]}): {said}", actor_id=kid["id"],
+                             importance=2, data={"kind": "kid"})
+            p = await self.ask(speaker=parent, schema=self.PARENT_SCHEMA, priority=int(Priority.IDLE),
+                               purpose="kid-idea", temperature=0.6, max_tokens=150,
+                               prompt=f"Your child {kid['name']} just said: \"{said}\" (their idea: {k.get('idea', '')}). "
+                                      f"Answer them warmly in one sentence. 'good_idea' = true only if it could really "
+                                      f"help with {topic} and is worth bringing to the evening meeting.")
+        except Exception:  # noqa: BLE001
+            return
+        reply = clean_line(str(p.get("message", "")), [parent["name"]])
+        for c, line in ((kid, said), (parent, reply)):
+            rt = self.engine.runtime.get(c["id"])
+            if rt and line:
+                rt.bubble, rt.bubble_until = line, time.time() + 9
+        if reply:
+            self.bus.publish("message", f"{parent['name']} (to {kid['name'].split()[0]}): {reply}",
+                             actor_id=parent["id"], importance=2, data={"kind": "kid"})
+        if p.get("good_idea") and k.get("idea"):
+            self.store_idea(str(k.get("title") or "A child's idea"), str(k["idea"]),
+                            f"{kid['name']}'s idea, brought by {parent['name']}", [], [], [kid, parent], None,
+                            how="(a child's idea)")
+
+    # ------------------------------------------------------------------ The GOD talks to someone in person
+    owner_chats: dict = {}
+
+    CHAT_SCHEMA = {"type": "object", "properties": {"message": {"type": "string"}}, "required": ["message"]}
+
+    async def owner_chat(self, cid: str, text: str) -> dict:
+        """The owner walked up to a villager (with his avatar) and said something. They stop and answer."""
+        c = self.chars().get(cid)
+        if not c:
+            raise KeyError(cid)
+        text = " ".join(str(text or "").split())[:600]
+        if not text:
+            raise ValueError("Say something first.")
+        boss = focus_mod.owner(self.focus())
+        if cid not in self.owner_chats:
+            rt = self.engine.runtime.get(cid)
+            here = (rt.room_id if rt and rt.room_id else c["home_room"])
+            self.direct(cid, "chat:owner", here, CharState.SOCIALIZING, f"Talking with {boss}",
+                        f"{boss} came to talk", int(Priority.HIGH_ASSIGNMENT))
+        self.owner_chats[cid] = time.time()
+        history = self.db.get_kv("world_state", f"owner_chat:{cid}", []) or []
+        mems = self.memory.search(text, kinds=("idea", "owner_feedback", "conversation"), character_id=cid, limit=4)
+        transcript = "\n".join(f"{boss if h['from'] == 'owner' else c['name']}: {h['text']}" for h in history[-10:])
+        prompt = (f"{boss}, the creator of this village, has walked up to you and is talking with you in person.\n"
+                  f"What you remember: {Memory.as_text(mems, 400) or 'nothing special'}\n"
+                  f"Your recent talk with {boss}:\n{transcript or '(just started)'}\n"
+                  f"{boss} says: \"{text}\"\nAnswer in character, in one to three sentences. Be honest and useful.")
+        ans = await self.ask(speaker=c, prompt=prompt, schema=self.CHAT_SCHEMA,
+                             priority=int(Priority.HIGH_ASSIGNMENT), purpose="owner-chat", temperature=0.7,
+                             max_tokens=300)
+        reply = clean_line(str(ans.get("message", "")), [c["name"]]) or "..."
+        history += [{"from": "owner", "text": text, "ts": utcnow()}, {"from": cid, "text": reply, "ts": utcnow()}]
+        self.db.set_kv("world_state", f"owner_chat:{cid}", history[-40:])
+        rt = self.engine.runtime.get(cid)
+        if rt:
+            rt.bubble, rt.bubble_until = reply, time.time() + 12
+        self.memory.add("owner_feedback", f"{boss} talked with me in person",
+                        f"{boss} said: {text} | I answered: {reply}", character_id=cid, importance=3)
+        self.bus.publish("message", f"{c['name']} (to {boss}): {reply}", actor_id=cid, importance=2,
+                         data={"kind": "owner_chat"})
+        self.owner_chats[cid] = time.time()
+        return {"reply": reply, "history": history[-20:]}
+
+    def end_owner_chat(self, cid: str) -> None:
+        if self.owner_chats.pop(cid, None) is not None:
+            self.release(cid, "chat:owner")
 
     MIND_SCHEMA = {"type": "object", "properties": {
         "message": {"type": "string"}, "appreciate": {"type": "string"}, "complain": {"type": "string"}},

@@ -98,7 +98,8 @@ class GodGame:
                 "max_population": st["max_population"], "explored": st["explored"],
                 "expeditions": st["expeditions"], "festival": st["festival_until"] > self.now_vm(),
                 "open_decisions": self.db.one("SELECT COUNT(*) n FROM god_events WHERE status='open'")["n"],
-                "buildings": self.buildings(),
+                "buildings": self.buildings(), "stone": st.get("stone", 0), "gems": st.get("gems", {}),
+                "marriages": st.get("marriages", []),
                 "badges": {cid: b for cid in chars if (b := self.badge(cid))}}
 
     def add(self, favor: int = 0, wood: int = 0, mood: int = 0, why: str = "") -> dict:
@@ -126,6 +127,9 @@ class GodGame:
         favor = 1 if n < 4 else 0          # at most 4 favor an hour from chores
         self._favor_hour = {hour: n + favor}
         self.add(favor=favor, wood=1 if act_id == "gather_wood" else 0)
+        self.on_gift_chance(char, act_id)
+        if act_id in ("forage", "mine"):
+            self.on_find(char, act_id)
 
     def on_idea(self) -> None:
         self.add(favor=2)
@@ -238,6 +242,7 @@ class GodGame:
         self.db.execute("DELETE FROM world_objects WHERE kind='site' AND location_id=?", ("lot:" + b["lot_id"],))
         self._place_on_map({**b, "status": "done"})
         self.add(favor=8, mood=8)
+        self.on_building_done(b)
         self.bus.publish("god", f"The {b['name']} is finished! It stands in the "
                          f"{self.v.layout.regions.get(self._lot(b['lot_id'])['region'], {}).get('name', 'village')}, "
                          f"dedicated to: {b['purpose'][:160]}", importance=4)
@@ -309,6 +314,14 @@ class GodGame:
         return [c for c in self.v.engine.characters.values() if not c.get("is_overseer") and c.get("role") != "child"]
 
     def close_pair(self) -> tuple[dict, dict] | None:
+        """A married couple without a young child (only married couples start families)."""
+        chars = self.v.engine.characters
+        for a, b in self.state().get("marriages", []):
+            if a in chars and b in chars and not (self.children_of(a) or self.children_of(b)):
+                return chars[a], chars[b]
+        return None
+
+    def _close_pair_unused(self) -> tuple[dict, dict] | None:
         chars = self.v.engine.characters
         parents = {p for f in self.state()["families"].values() for p in f["parents"]}
         rows = self.db.all("SELECT a_id, b_id, familiarity FROM relationships ORDER BY familiarity DESC LIMIT 20")
@@ -422,6 +435,7 @@ class GodGame:
             self.save(st)
         self.maybe_new_event()
         self.maybe_opinions()
+        self.maybe_kid_ideas()
 
     def maybe_new_event(self, force_kind: str | None = None, data_hint: dict | None = None) -> dict | None:
         st = self.state()
@@ -433,9 +447,9 @@ class GodGame:
         makers = {"explore": self._card_explore, "build_site": self._card_build_site, "family": self._card_family,
                   "storm": self._card_storm, "festival": self._card_festival, "merchant": self._card_merchant,
                   "quarrel": self._card_quarrel, "miracle": self._card_miracle, "blessing": self._card_blessing,
-                  "temptation": lambda: self._card_temptation(data_hint)}
+                  "temptation": lambda: self._card_temptation(data_hint), "wedding": self._card_wedding}
         weights = {"explore": 4, "build_site": 6, "family": 2, "storm": 2, "festival": 2, "merchant": 2,
-                   "quarrel": 2, "miracle": 2, "blessing": 2, "temptation": 1}
+                   "quarrel": 2, "miracle": 2, "blessing": 2, "temptation": 1, "wedding": 3}
         kinds = [force_kind] if force_kind else list(weights)
         self.rng.shuffle(kinds)
         kinds.sort(key=lambda k: -weights[k] * self.rng.random())
@@ -925,3 +939,7 @@ class _Standing:
 for _name, _fn in list(vars(_Standing).items()):
     if callable(_fn) and not _name.startswith("__"):
         setattr(GodGame, _name, _fn)
+
+
+from .family import install as _install_family  # noqa: E402
+_install_family(GodGame)

@@ -45,6 +45,13 @@ func snap() -> void:
 	zoom = Vector2.ONE * _zoom_target
 
 
+var follow := false        # Walk mode: the camera follows the avatar
+
+
+func follow_point(p: Vector2) -> void:
+	_target = p
+
+
 func _typing() -> bool:
 	var f := get_viewport().gui_get_focus_owner()
 	return f is LineEdit or f is TextEdit
@@ -68,7 +75,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
-	if not _typing():
+	if not _typing() and not follow:
 		var v := Vector2(Input.get_axis("ui_left", "ui_right"), Input.get_axis("ui_up", "ui_down"))
 		for k in [[KEY_A, Vector2.LEFT], [KEY_D, Vector2.RIGHT], [KEY_W, Vector2.UP], [KEY_S, Vector2.DOWN]]:
 			if Input.is_key_pressed(k[0]):

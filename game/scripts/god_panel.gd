@@ -15,6 +15,7 @@ var buildings: VBoxContainer
 var history: VBoxContainer
 var honors: VBoxContainer
 var voices: VBoxContainer
+var friends: VBoxContainer
 var time_btn: CheckButton
 signal changed(info: Dictionary)
 
@@ -95,6 +96,10 @@ func _ready() -> void:
 	body.add_child(_hint("Ideas that reached you, ideas you approved, finished work and your blessings. Click a villager on the map to Bless or Rebuke them."))
 	honors = VBoxContainer.new()
 	body.add_child(honors)
+	body.add_child(_title("Friendships and families"))
+	body.add_child(_hint("Friendship grows as they talk and give each other gifts (10 hearts is best friends). Close couples ask you for a wedding; married couples build a home and can start a family."))
+	friends = VBoxContainer.new()
+	body.add_child(friends)
 	body.add_child(_title("What they say about you"))
 	body.add_child(_hint("Now and then villagers share what they appreciate about you and what they'd change, and what they think of the Forbidden Tree."))
 	voices = VBoxContainer.new()
@@ -138,6 +143,24 @@ func refresh() -> void:
 	VaultAPI.request_json(HTTPClient.METHOD_GET, "/api/god", func(code, data):
 		if code == 200 and data is Dictionary:
 			_show(data))
+	VaultAPI.request_json(HTTPClient.METHOD_GET, "/api/relationships", func(code, data):
+		if code == 200 and data is Dictionary:
+			_show_friends(data.get("relationships", [])))
+
+
+func _show_friends(rel: Array) -> void:
+	for c in friends.get_children():
+		c.queue_free()
+	if rel.is_empty():
+		friends.add_child(_hint("Nobody is close yet."))
+	for r in rel.slice(0, 10):
+		var h := float(r.get("hearts", 0))
+		var l := Label.new()
+		l.text = "%s %s & %s  %s %.1f" % ["♥♥" if r.get("married", false) else "•", str(r.get("a_name", "")).get_slice(" ", 0),
+			str(r.get("b_name", "")).get_slice(" ", 0), "♥".repeat(int(round(h / 2.0))), h]
+		if r.get("married", false):
+			l.add_theme_color_override("font_color", Color("#ff9ac0"))
+		friends.add_child(l)
 
 
 func _show(d: Dictionary) -> void:

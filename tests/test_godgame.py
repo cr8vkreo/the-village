@@ -119,6 +119,7 @@ def test_family_child_plays_without_ai_and_grows_up(fast):
             v.work.casual_enabled = False
             x, y = sorted(["ada", "milo"])
             v.db.execute("INSERT OR REPLACE INTO relationships(a_id, b_id, familiarity) VALUES (?,?,?)", (x, y, 0.8))
+            st = god.state(); st["marriages"] = [["ada", "milo"]]; god.save(st)       # only married couples
             card = god._card_family()
             assert card and {card[3]["a"], card[3]["b"]} == {"ada", "milo"}
             god.add(favor=30)
@@ -190,3 +191,61 @@ def test_villagers_share_what_they_think_of_god(fast):
             v.loop.call_soon_threadsafe(v.work._spawn, "op", v.work.speak_mind(v.engine.characters["sam"], "god"))
             wait_for(lambda: god.opinions(), timeout=20)
             assert god.opinions()[0]["cid"] == "sam" and god.opinions()[0]["text"]
+
+
+def test_gifts_wedding_home_and_children_on_the_smallest_model(fast):
+    with FakeOllama(delay=0.02) as fake:
+        fast["ollama"]["base_url"] = fake.url
+        with Running(fast) as srv:
+            v, god = srv.vault, srv.vault.god
+            v.work.casual_enabled = False
+            god.rng.random = lambda: 0.0                       # always give the gift
+            god.on_gift_chance(v.engine.characters["rosa"], "cook")
+            assert god.familiarity("rosa", god.best_friend("rosa")) > 0
+            assert god._card_family() is None                 # nobody is married yet
+            god.befriend("rosa", "theo", 0.6)
+            card = god._card_wedding()
+            assert card and {card[3]["a"], card[3]["b"]} == {"rosa", "theo"}
+            god.add(favor=30)
+            v.db.set_kv("world_state", "produce", 10)
+            e = god._create("wedding", *card)
+            assert srv.req("POST", f"/api/god/decide/{e['id']}", {"option": "bless"})[0] == 200
+            assert god.spouse("rosa") == "theo" and god.state()["festival_until"] > god.now_vm()
+            home = v.db.one("SELECT * FROM village_buildings WHERE quest_id='home:rosa:theo'")
+            assert home and "Home" in home["name"]
+            _, rel = srv.req("GET", "/api/relationships")
+            assert any(r["married"] and {r["a"], r["b"]} == {"rosa", "theo"} for r in rel["relationships"])
+            # now they can start a family; the child thinks with the smallest installed model
+            assert {c["id"] for c in god.close_pair()} == {"rosa", "theo"}
+            child = god.have_child(v.engine.characters["rosa"], v.engine.characters["theo"])
+            v.work._installed = {"qwen3.5:0.8b", "qwen3.5:2b"}
+            assert v.work.brain(v.engine.characters[child["id"]]) == ("ollama", "qwen3.5:0.8b")
+            # the home is finished: the family moves in
+            st = god.state(); st["explored"] = ["east"]; god.save(st)
+            v.layout.set_explored(["east"])
+            god.start_building(home["id"], god.free_lots()[0]["id"])
+            god.finish_building(home["id"])
+            for cid in ("rosa", "theo", child["id"]):
+                assert v.engine.characters[cid]["home_room"] == "bld_" + home["id"]
+            # foraging and mining are possible once the woods are explored
+            assert v.engine.life.possible("mine")[0] and v.engine.life.possible("forage")[0]
+            god.rng.random = lambda: 0.0
+            god.on_find(v.engine.characters["rosa"], "mine")
+            assert god.state()["stone"] == 2 and sum(god.state()["gems"].values()) == 1
+
+
+def test_owner_walks_up_and_chats(fast):
+    with FakeOllama(delay=0.02) as fake:
+        fast["ollama"]["base_url"] = fake.url
+        with Running(fast) as srv:
+            v = srv.vault
+            v.work.casual_enabled = False
+            _, st = srv.req("GET", "/api/state")
+            assert len(st["layout"]["walk"]) == st["layout"]["height"] and "1" in st["layout"]["walk"][12]
+            assert srv.req("POST", "/api/chat/ada", {"text": ""})[0] == 400
+            code, r = srv.req("POST", "/api/chat/ada", {"text": "What are you working on today?"})
+            assert code == 200 and r["reply"] and r["history"][0]["from"] == "owner"
+            assert v.work.directives["ada"]["key"] == "chat:owner"
+            assert srv.req("GET", "/api/chat/ada")[1]["history"]
+            srv.req("POST", "/api/chat/ada", {"end": True})
+            assert "ada" not in v.work.directives
