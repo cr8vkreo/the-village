@@ -15,9 +15,9 @@ jobs:
         run: |
           mkdir -p dist
           COMMON="vault_server game config scripts tests launcher.py requirements.txt requirements-dev.txt README.md ARCHITECTURE.md"
-          zip -qr "dist/The-Village-Windows.zip" $COMMON "Start Vault.bat" -x "*__pycache__*" "game/.godot/*"
-          zip -qr "dist/The-Village-Mac-Intel-and-Apple-Silicon.zip" $COMMON "Start Vault.command" -x "*__pycache__*" "game/.godot/*"
-          zip -qr "dist/The-Village-Linux.zip" $COMMON "Start Vault.sh" -x "*__pycache__*" "game/.godot/*"
+          zip -qr "dist/AI-Agent-Realms-Windows.zip" $COMMON "Start Vault.bat" -x "*__pycache__*" "game/.godot/*"
+          zip -qr "dist/AI-Agent-Realms-Mac-Intel-and-Apple-Silicon.zip" $COMMON "Start Vault.command" -x "*__pycache__*" "game/.godot/*"
+          zip -qr "dist/AI-Agent-Realms-Linux.zip" $COMMON "Start Vault.sh" -x "*__pycache__*" "game/.godot/*"
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*.zip
