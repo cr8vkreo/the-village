@@ -36,7 +36,7 @@ func _ready() -> void:
 	var top := HBoxContainer.new()
 	root.add_child(top)
 	var header := Label.new()
-	header.text = "THE GOD'S DESK"
+	header.text = "GODS DESK"
 	header.add_theme_font_size_override("font_size", 20)
 	header.add_theme_color_override("font_color", Color(AMBER))
 	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL

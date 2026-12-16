@@ -214,7 +214,7 @@ tests/             automated tests + fake Ollama
 ## Playing God (the idle game)
 
 The bar under the top bar shows the village's **Favor, Wood, Food, Mood and population**. Open
-**Decisions** (or **Announce**) for the God's desk:
+**Decisions** (or **Announce**) for Gods Desk:
 
 - **Announce**: speak to the whole village. Everyone follows it in their talks, research trips and the
   evening meeting for the next few village days.
