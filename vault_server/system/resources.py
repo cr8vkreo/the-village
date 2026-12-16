@@ -33,6 +33,22 @@ def _top_programs(limit: int = 3) -> list[tuple[str, float]]:
     return sorted(((n, gb) for n, gb in totals.items() if gb >= 0.5), key=lambda x: -x[1])[:limit]
 
 
+def cpu_temp_c() -> float | None:
+    """The hottest processor reading, where the system offers one (Linux; not Windows or macOS)."""
+    try:
+        temps = psutil.sensors_temperatures()
+    except (AttributeError, OSError):
+        return None
+    best = None
+    for name, entries in (temps or {}).items():
+        if name.lower() not in ("coretemp", "k10temp", "zenpower", "cpu_thermal", "applesmc", "acpitz", "thinkpad"):
+            continue
+        for e in entries:
+            if e.current and 0 < e.current < 130:
+                best = max(best or 0.0, float(e.current))
+    return best
+
+
 def recommended_residents(vram_gb: float | None) -> int:
     """How many residents a PC can comfortably keep busy with 2 AI slots, by graphics memory."""
     if not vram_gb:
@@ -94,6 +110,14 @@ class ResourceWatch:
 
         def warn(level, title, detail, fix=""):
             warnings.append({"level": level, "title": title, "detail": detail, "fix": fix})
+
+        temp = cpu_temp_c()
+        if temp is not None and temp >= 80:
+            hot = temp >= 92
+            warn("overloaded" if hot else "strained", "Processor is very hot" if hot else "Processor running hot",
+                 f"The processor is at {temp:.0f} °C. The villagers pause their optional chatter until it cools.",
+                 "On a MacBook running Linux, install the fan helper (sudo apt install mbpfan) so the fans speed up. "
+                 "Keep the laptop on a hard surface; the 'tiny' package in the Command Center keeps it cooler.")
 
         overseers = {c["id"] for c in residents if c.get("is_overseer")}
         boss_working = any(a.get("requester") in overseers for a in inf["active"]) or \
@@ -179,7 +203,7 @@ class ResourceWatch:
         self.latest = {
             "level": level, "label": LABELS[level], "warnings": warnings, "checked_at": time.time(),
             "metrics": {
-                "cpu_pct": round(cpu_avg, 1), "ram_pct": vm.percent, "ram_used_gb": round(vm.used / 1e9, 1),
+                "cpu_pct": round(cpu_avg, 1), "cpu_temp_c": temp, "ram_pct": vm.percent, "ram_used_gb": round(vm.used / 1e9, 1),
                 "ram_total_gb": round(vm.total / 1e9, 1),
                 "gpu_name": gpu["name"] if gpu else None,
                 "gpu_util_pct": gpu.get("util_pct") if gpu else None,

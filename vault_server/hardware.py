@@ -7,6 +7,8 @@ downloaded until the owner says yes; then the downloads start by themselves. Whe
 memory, a new graphics card), the village notices and offers the upgrade.
 
 Packages (sizes are the download, roughly):
+  tiny     - an old laptop (4 or fewer processor cores, or 8 GB memory or less, no graphics card):
+             the smallest models, 3 AI villagers, one AI request at a time so the laptop stays cool.
   starter  - no graphics card, under 12 GB memory: everyone small, 4 AI villagers.
   standard - no graphics card with 12+ GB, or an 8 GB Apple Silicon Mac: 6 AI villagers.
   strong   - a 6-11 GB graphics card, or a 16-24 GB Mac: the Overseer gets a 9B model, 8 AI villagers.
@@ -22,6 +24,8 @@ import psutil
 from .system.monitor import apple_silicon_gpu
 
 PACKAGES = {
+    "tiny": {"worker": "qwen3.5:0.8b", "overseer": "qwen3.5:2b", "child": None, "vision": None,
+             "mid": None, "roster": 3, "overseer_on_cpu": False, "slots": 1},
     "starter": {"worker": "qwen3.5:0.8b", "overseer": "qwen3.5:2b", "child": "qwen3.5:0.8b", "vision": None,
                 "mid": None, "roster": 4, "overseer_on_cpu": False},
     "standard": {"worker": "qwen3.5:2b", "overseer": "qwen3.5:4b", "child": "qwen3.5:0.8b", "vision": None,
@@ -56,6 +60,8 @@ def choose(spec: dict) -> str:
         return "power"
     if vram >= 5.5:
         return "strong" if ram >= 16 else "standard"
+    if ram <= 8.5 or spec.get("cpu_cores", 8) <= 4:
+        return "tiny"
     return "standard" if ram >= 12 else "starter"
 
 
@@ -102,6 +108,12 @@ class Hardware:
         cpu = [pkg["overseer"]] if pkg["overseer_on_cpu"] else []
         self.db.set_kv("settings", "cpu_models", cpu)
         self.db.set_kv("settings", "ai_roster_size", pkg["roster"])
+        slots = int(pkg.get("slots", 2))
+        self.db.set_kv("settings", "ai_slots", slots)
+        try:
+            self.v.gateway.set_slots(slots)
+        except Exception:  # noqa: BLE001 - takes effect on the next start then
+            pass
         approved = set(self.db.get_kv("settings", "approved_downloads", []) or [])
         approved |= {m for m in models.values() if m}
         self.db.set_kv("settings", "approved_downloads", sorted(approved))

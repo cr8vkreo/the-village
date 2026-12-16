@@ -122,6 +122,20 @@ elif command -v ollama >/dev/null 2>&1 && ! curl -s -m 2 http://127.0.0.1:11434/
 fi
 ./.venv/bin/python -m vault_server.setup_ai --os linux
 
+# --- 4b. A Mac running Ubuntu: Ubuntu doesn't drive a MacBook's fans well by itself, so it runs hot while the
+#          AI thinks. The small "mbpfan" helper fixes that (asked once).
+if grep -qi apple /sys/class/dmi/id/sys_vendor 2>/dev/null && ! command -v mbpfan >/dev/null 2>&1 \
+   && [ ! -f .mbpfan_asked ]; then
+  touch .mbpfan_asked
+  echo ""
+  echo "  This is a Mac running Linux. Linux doesn't speed up a MacBook's fans properly on its own, so the"
+  echo "  laptop gets hot while the AI works. The free helper 'mbpfan' (from Ubuntu's own apps) fixes that."
+  if yes_no "  Install the Mac fan helper now (asks for your password)?"; then
+    sudo apt install -y mbpfan lm-sensors && sudo systemctl enable --now mbpfan \
+      && echo "  Fan helper installed and running." || echo "  Couldn't install it now; the village still works."
+  fi
+fi
+
 # --- 5. Start the backend (once, in its own window) and the game (once)
 chmod +x scripts/backend.command 2>/dev/null
 ./.venv/bin/python launcher.py || fail

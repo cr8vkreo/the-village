@@ -72,6 +72,14 @@ class InferenceGateway:
             self._workers = [asyncio.create_task(self._worker(i), name=f"inference-slot-{i}")
                              for i in range(self.max_concurrent)]
 
+    def set_slots(self, n: int) -> None:
+        """Fewer (or more, up to the hard cap) AI requests at once. Slots already running a job finish it first."""
+        n = clamp_concurrency(n)
+        self.max_concurrent = n
+        if self._workers and len(self._workers) < n:
+            self._workers += [asyncio.create_task(self._worker(i), name=f"inference-slot-{i}")
+                              for i in range(len(self._workers), n)]
+
     async def shutdown(self) -> None:
         self.stop_all("shutting down")
         for w in self._workers:
@@ -152,6 +160,9 @@ class InferenceGateway:
     async def _worker(self, slot: int) -> None:
         while True:
             await self._resume.wait()
+            if slot >= self.max_concurrent:      # the slot was switched off (set_slots): rest
+                await asyncio.sleep(1.0)
+                continue
             job = await self._queue.get()
             if job.future.done():  # cancelled while waiting
                 continue

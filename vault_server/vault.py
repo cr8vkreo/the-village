@@ -41,7 +41,7 @@ class Vault:
         self.repo = CharacterRepo(self.db, self.layout)
         self.bus = EventBus(self.db, clock_fn=lambda: self.engine.clock.minutes if hasattr(self, "engine") else 0.0)
         self.engine = SimulationEngine(self.db, self.layout, self.repo, self.bus, self.config)
-        self.gateway = InferenceGateway(self.config["inference"]["max_concurrent"],
+        self.gateway = InferenceGateway(self._saved_slots() or self.config["inference"]["max_concurrent"],
                                         job_timeout=self.config["ollama"]["timeout_seconds"] + 30)
         self._client: OllamaClient | None = None
         self.monitor = SystemMonitor(self.db, lambda: self.client, self.gateway, self.models)
@@ -115,6 +115,13 @@ class Vault:
         who = "the Overseer" if group == "overseer" else "all residents"
         self.bus.publish("models", f"{who.capitalize()} now think with {model}.", importance=3)
         return {"models": self.models(), "reset": changed}
+
+    def _saved_slots(self) -> int | None:
+        """The AI-slot count the hardware package chose (1 on old laptops), if any."""
+        try:
+            return self.db.get_kv("settings", "ai_slots", None)
+        except Exception:  # noqa: BLE001 - a brand-new database has no settings yet
+            return None
 
     def cpu_models(self) -> list[str]:
         """Models the owner chose to run on the processor (keeps the graphics card free for the others)."""

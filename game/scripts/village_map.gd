@@ -217,7 +217,7 @@ func _draw_fog() -> void:
 			var c := rect.position + Vector2(hx * rect.size.x + drift, hy * rect.size.y)
 			draw_circle(c, 18.0 + 14.0 * fmod(hx * 7.0, 1.0), Color(0.75, 0.82, 0.78, 0.06))
 		var title := "? %s" % str(r.get("name", "Unexplored"))
-		var sub := "Unexplored. An expedition card will come up in Decisions."
+		var sub := "Unexplored. Villagers will set out to explore it when the village is ready."
 		var mid := rect.get_center()
 		var tw := _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 		draw_string(_font, mid + Vector2(-tw / 2.0, 0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 0.92, 0.7, 0.85))

@@ -469,6 +469,18 @@ func _float_text(at: Vector2, text: String) -> void:
 	tw.tween_callback(l.queue_free)
 
 
+## Keep the laptop cool: a pixel village looks the same at 30 frames a second, and when the window is in the
+## background or minimized it only needs a few.
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+			Engine.max_fps = 6
+		NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_IN:
+			Engine.max_fps = 30
+		NOTIFICATION_APPLICATION_PAUSED:
+			Engine.max_fps = 2
+
+
 func _talk_to(cid: String) -> void:
 	_close_panels(null)
 	chat.owner_name = str(hud.owner_name) if hud.owner_name != "" else "The GOD"

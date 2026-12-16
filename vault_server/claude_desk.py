@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 import shutil
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .db import utcnow
@@ -55,7 +55,7 @@ class ClaudeDesk:
             npc = ", NPC" if c["id"] in npcs else ""
             lines.append(f"- {c['name']} ({c['role']}{npc}): {c.get('specialty', '')}{money}")
         since = datetime.utcnow().timestamp() - days * 86400
-        cutoff = datetime.utcfromtimestamp(since).strftime("%Y-%m-%d")
+        cutoff = datetime.fromtimestamp(since, timezone.utc).strftime("%Y-%m-%d")
         lines += ["", f"## Ideas (last {days} days)"]
         for q in self.db.all("SELECT title, idea, status, overseer_score, overseer_notes, owner_note FROM quests "
                              "WHERE created_at >= ? ORDER BY created_at DESC LIMIT 40", (cutoff,)):

@@ -1,9 +1,9 @@
 # AI Agent Realms (formerly THE VAULT)
 
-A local-first AI agent operating system, shown as a living underground facility.
-The Overseer and its specialist residents live on daily routines, and a local model (Ollama) will provide their reasoning.
-
-**This is Milestone 1 (Foundation).** See `ARCHITECTURE.md` for what's built, what's next, and why.
+A local-first AI agent operating system, shown as a living pixel-art village. The Overseer plans and
+delegates, the Supervisor runs the floor, and the residents brainstorm, work, and live their lives
+(gardening, chopping trees, fishing, festivals) on your own computer with local AI models (Ollama).
+See `ARCHITECTURE.md` for how it's built.
 
 ## Quick start (Mac)
 
@@ -41,8 +41,14 @@ software" when installing Ubuntu so the Wi-Fi works.
 **Where the AI runs on Ubuntu:** choose (1) Ollama on this computer, installed with Ollama's official
 installer, or (2) Ollama on another computer on your network (see the Mac notes above). A computer
 without a graphics card (like a 2013 MacBook) runs the AI on its processor: it works offline, but slowly.
-The village then switches itself to one AI request at a time and the small **Qwen 3.5 4B** model
-(3.3 GB, downloaded only after you say yes). Fewer residents (about 3) keep it responsive.
+The Command Center recommends the **tiny** package there: the smallest models (Qwen 3.5 0.8B for the
+residents, 2B for the Overseer, about 2 GB in all, downloaded only after you say yes), 3 AI villagers and
+one AI request at a time, so the laptop stays cool and the villagers still get through tasks.
+
+**Keeping an old laptop cool:** on a MacBook, `Start Vault.sh` offers to install `mbpfan` (Linux doesn't
+speed up Mac fans properly without it). The game runs at 30 frames a second and drops to a few frames when
+its window is in the background, and the villagers pause their optional chatter when the processor gets
+hot (over 80 °C).
 
 ### Plain Linux (server, no desktop)
 

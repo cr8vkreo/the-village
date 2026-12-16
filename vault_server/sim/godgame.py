@@ -6,10 +6,11 @@ Resources
   Food   vegetables, berries and fish (the village's existing produce counter)
   Mood   0-100; festivals lift it, storms and quarrels lower it; drifts back towards 60
 
-Decisions
-  Every few village hours a card appears (at most 2 open). Each has options, some cost Favor, Wood or
-  Food, and real effects: expeditions that reveal new land, where a new building goes, blessing a family,
-  storms, festivals, traders, quarrels, small miracles. Unanswered cards expire with the cautious choice.
+Village life runs itself (auto_life)
+  The villagers decide everyday things on their own, like a real village: when to explore new land,
+  where a new building goes, festivals, families. Only a few cards still reach the owner (a villager
+  found something, someone wants to retire, the Forbidden Tree tempts someone); unanswered cards expire
+  with the cautious choice.
 
 The world
   The map reaches east and south into lands under fog. Expeditions (two villagers for a few hours)
@@ -283,8 +284,7 @@ class GodGame:
                         "VALUES (?,?,?,?,?,?,?,?)",
                         (bid, name, purpose[:300], quest_id, self.rng.choice(STYLES), icon_for(name + " " + purpose),
                          "planned", utcnow()))
-        self.bus.publish("god", f"The village wants to build the {name} for this idea. Pick a spot for it "
-                         "(Decisions).", importance=3)
+        self.bus.publish("god", f"The village wants to build the {name} for this idea.", importance=3)
         self.maybe_new_event(force_kind="build_site")
         return dict(self.db.one("SELECT * FROM village_buildings WHERE id=?", (bid,)))
 

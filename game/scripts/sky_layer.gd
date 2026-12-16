@@ -47,6 +47,13 @@ func set_lights(layout: Dictionary, T: float) -> void:
 		if str(r.get("kind", "")) in ["square", "comms", "plaza"] or str(r.get("id")) == "comms":
 			lights.append(Vector2(float(r["x"]) * T + 2, (float(r["y"]) + float(r["h"]) - 2) * T))
 			lights.append(Vector2((float(r["x"]) + float(r["w"])) * T - 3, (float(r["y"]) + float(r["h"]) - 2) * T))
+	# street lamps (the same spots the map picture draws them at)
+	if str(layout.get("theme", "village")) == "village":
+		for xy in [[13, 25], [34, 13], [12, 13], [40, 13], [20, 21]]:
+			lights.append(Vector2(xy[0] * T + 8, xy[1] * T - 8))
+	for r in layout.get("rooms", []):
+		if str(r.get("id")) in ["research", "inspection"]:
+			lights.append(Vector2((float(r["x"]) + float(r["w"])) * T - 4, float(r["y"]) * T + 2))
 	var ft = layout.get("forbidden_tree", null)
 	if ft is Dictionary:
 		lights.append(Vector2((float(ft["x"]) + 0.5) * T, (float(ft["y"]) + 0.1) * T))
@@ -66,7 +73,7 @@ func daylight() -> float:
 
 func tint() -> Color:
 	var d := daylight()
-	var night := Color(0.32, 0.36, 0.62)
+	var night := Color(0.30, 0.33, 0.47)
 	var golden := Color(1.0, 0.82, 0.62)
 	var h := minute / 60.0
 	var c := night.lerp(Color.WHITE, d)

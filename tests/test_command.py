@@ -8,7 +8,9 @@ from vault_server import hardware
 def test_packages_follow_the_hardware():
     assert hardware.choose({"ram_gb": 32, "vram_gb": 8, "apple_silicon": False}) == "strong"     # the owner's PC
     assert hardware.choose({"ram_gb": 16, "vram_gb": None, "apple_silicon": False}) == "standard"
-    assert hardware.choose({"ram_gb": 8, "vram_gb": None, "apple_silicon": False}) == "starter"
+    assert hardware.choose({"ram_gb": 8, "vram_gb": None, "apple_silicon": False}) == "tiny"       # old laptop
+    assert hardware.choose({"ram_gb": 11, "vram_gb": None, "apple_silicon": False, "cpu_cores": 8}) == "starter"
+    assert hardware.choose({"ram_gb": 16, "vram_gb": None, "apple_silicon": False, "cpu_cores": 4}) == "tiny"
     assert hardware.choose({"ram_gb": 16, "vram_gb": None, "apple_silicon": True}) == "strong"     # M1 16 GB
     assert hardware.choose({"ram_gb": 64, "vram_gb": None, "apple_silicon": True}) == "ultra"
     assert hardware.choose({"ram_gb": 64, "vram_gb": 24, "apple_silicon": False}) == "ultra"
@@ -43,3 +45,24 @@ def test_command_center_hardware_and_claude_desk(fast):
             assert (v.library.root / "Library" / "Guides from Claude" / "Better ideas.md").exists()
             _, mem = srv.req("GET", "/api/memories?kind=owner_feedback")
             assert any("first customer" in m["text"] for m in mem["items"])
+
+
+def test_gateway_slots_can_shrink_to_one():
+    import asyncio
+    from vault_server.inference.gateway import InferenceGateway
+
+    async def go():
+        g = InferenceGateway(2)
+        g.start()
+        g.set_slots(1)
+        running = []
+
+        async def job():
+            running.append(len(g._active))
+            await asyncio.sleep(0.05)
+            return 1
+        futs = [g.submit(job, priority=5, requester="t", purpose="t") for _ in range(4)]
+        await asyncio.gather(*futs)
+        await g.shutdown()
+        return max(running), g.stats()["max_concurrent"]
+    assert asyncio.run(go()) == (1, 1)
