@@ -59,3 +59,12 @@ def test_permissions_private_addresses_downloads_and_the_sandbox(fast, monkeypat
             assert any(e["tool"] == "web_fetch" and e["result"].startswith("refused") for e in t.log())
             code, info = srv.req("GET", "/api/tools")
             assert code == 200 and info["settings"]["web"] is False and info["log"]
+
+
+def test_pick_checkpoint_prefers_turbo():
+    from vault_server.tools import Tools
+    pick = Tools.pick_checkpoint
+    assert pick(["sd_xl_base_1.0.safetensors", "sd_xl_turbo_1.0_fp16.safetensors"])[:3] == \
+        ("sd_xl_turbo_1.0_fp16.safetensors", 512, 4)
+    assert pick(["sd_xl_base_1.0.safetensors", "v1-5-pruned.safetensors"])[0] == "v1-5-pruned.safetensors"
+    assert pick(["sd_xl_base_1.0.safetensors"])[1] == 768

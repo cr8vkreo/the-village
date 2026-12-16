@@ -215,8 +215,21 @@ class Tools:
         except Exception:  # noqa: BLE001
             return False
 
+    @staticmethod
+    def pick_checkpoint(ckpts: list) -> tuple:
+        """Choose the picture model and its settings. Fast 'turbo'/'lightning' models come first: they need only
+        a few steps, so a mid-range graphics card (like a GTX 1070) draws a picture in seconds instead of minutes.
+        Returns (name, size, steps, cfg, sampler, scheduler)."""
+        fast = [c for c in ckpts if any(w in c.lower() for w in ("turbo", "lightning", "lcm"))]
+        if fast:
+            return fast[0], 512, 4, 1.0, "euler_ancestral", "sgm_uniform"
+        sd15 = [c for c in ckpts if "xl" not in c.lower()]
+        if sd15:
+            return sd15[0], 512, 20, 6.5, "euler", "normal"
+        return ckpts[0], 768, 20, 6.5, "euler", "normal"
+
     def image_gen(self, char: dict, prompt: str) -> str:
-        """Ask ComfyUI for one picture (a basic text-to-image graph with its first installed model) and save it
+        """Ask ComfyUI for one picture (a basic text-to-image graph, preferring a fast turbo model) and save it
         to the villager's workshop. Waits up to 3 minutes."""
         self._check(char, "image_gen")
         if not self.comfy_available():
@@ -226,13 +239,14 @@ class Tools:
         ckpts = info["CheckpointLoaderSimple"]["input"]["required"]["ckpt_name"][0]
         if not ckpts:
             raise ToolError("ComfyUI has no image model installed.")
-        g = {"1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": ckpts[0]}},
+        name, size, steps, cfg, sampler, sched = self.pick_checkpoint(ckpts)
+        g = {"1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": name}},
              "2": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt[:800], "clip": ["1", 1]}},
              "3": {"class_type": "CLIPTextEncode", "inputs": {"text": "blurry, text, watermark", "clip": ["1", 1]}},
-             "4": {"class_type": "EmptyLatentImage", "inputs": {"width": 768, "height": 768, "batch_size": 1}},
+             "4": {"class_type": "EmptyLatentImage", "inputs": {"width": size, "height": size, "batch_size": 1}},
              "5": {"class_type": "KSampler", "inputs": {"model": ["1", 0], "positive": ["2", 0], "negative": ["3", 0],
-                                                        "latent_image": ["4", 0], "seed": int(time.time()), "steps": 20,
-                                                        "cfg": 6.5, "sampler_name": "euler", "scheduler": "normal",
+                                                        "latent_image": ["4", 0], "seed": int(time.time()), "steps": steps,
+                                                        "cfg": cfg, "sampler_name": sampler, "scheduler": sched,
                                                         "denoise": 1.0}},
              "6": {"class_type": "VAEDecode", "inputs": {"samples": ["5", 0], "vae": ["1", 2]}},
              "7": {"class_type": "SaveImage", "inputs": {"images": ["6", 0], "filename_prefix": "realms"}}}
