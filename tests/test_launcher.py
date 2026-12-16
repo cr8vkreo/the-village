@@ -55,6 +55,7 @@ def test_find_godot_prefers_newest_4x_and_skips_console(tmp_path, monkeypatch):
         (tmp_path / "Downloads" / "godot").mkdir(parents=True, exist_ok=True)
         (tmp_path / "Downloads" / "godot" / name).write_text("x")
     monkeypatch.setattr(launcher, "IS_WIN", True)
+    monkeypatch.setattr(launcher, "IS_MAC", False)
     monkeypatch.setattr(launcher.Path, "home", staticmethod(lambda: tmp_path))
     monkeypatch.setattr(launcher, "GODOT_FILE", tmp_path / "godot_path.txt")
     monkeypatch.setattr(launcher, "ROOT", tmp_path / "nowhere" / "x")

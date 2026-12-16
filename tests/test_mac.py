@@ -1,5 +1,8 @@
 """The Mac pieces: finding Godot.app, the Apple Silicon memory estimate, and the start scripts."""
 import os
+import sys
+
+import pytest
 import subprocess
 from pathlib import Path
 
@@ -24,6 +27,7 @@ def test_apple_silicon_memory_estimate():
     assert g["gpus"][0]["shared"] and g["gpus"][0]["mem_total_mb"] > 0
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Mac/Linux start scripts are checked on Mac and Linux")
 def test_mac_scripts_are_valid_and_executable():
     root = Path(launcher.__file__).parent
     for f in (root / "Start Vault.command", root / "scripts" / "backend.command"):
@@ -72,6 +76,7 @@ def test_setup_ai_switches_a_computer_without_graphics_card_to_cpu_settings(tmp_
     assert "starts anyway" in capsys.readouterr().out
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no 'executable' file permission")
 def test_linux_godot_finder_ignores_zips_and_scripts(tmp_path, monkeypatch):
     d = tmp_path / "Downloads"
     d.mkdir()

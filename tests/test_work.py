@@ -144,6 +144,7 @@ def calm_pc(v):
     """The test machine's own CPU load must not switch off brainstorming mid-test, and chance meetings in
     the village must not start a different talk than the one the test sets up."""
     v.resources.assess = lambda: v.resources.latest
+    v.resources._level_changed = lambda *a: None     # a check already running can't flip it back afterwards
     v.resources.level = "ok"
     v.engine.encounter_hooks.clear()
     # these tests check the Overseer's review of one idea at a time (the evening meeting has its own tests)
