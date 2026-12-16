@@ -93,6 +93,29 @@ func pos(x: float, y: float) -> Vector2:
 	return Vector2(x * T, y * T)
 
 
+var occupancy := {}            # building id -> number of people inside (drawn as a little badge)
+
+
+func building_at(p: Vector2) -> Dictionary:
+	for b in layout.get("buildings", []):
+		var r := Rect2(float(b["x"]) * T, float(b["y"]) * T, float(b["w"]) * T, float(b["h"]) * T)
+		if r.has_point(p):
+			return b
+	return {}
+
+
+func _draw_occupancy() -> void:
+	for b in layout.get("buildings", []):
+		var n := int(occupancy.get(str(b["id"]), 0))
+		if n <= 0:
+			continue
+		var p := Vector2((float(b["x"]) + float(b["w"]) - 0.6) * T, (float(b["y"]) + 0.4) * T)
+		draw_circle(p, 6.5, Color("#2b2030"))
+		draw_circle(p, 5.5, Color("#ffd35a"))
+		var t := str(n)
+		draw_string(_font, p + Vector2(-3 if n < 10 else -6, 4), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("#2b2030"))
+
+
 func room_at(p: Vector2) -> String:
 	for rid in rooms:
 		if (rooms[rid]["rect"] as Rect2).has_point(p):
@@ -169,6 +192,7 @@ func _draw() -> void:
 			if on:
 				draw_rect(Rect2(rr.position.x + 40 + i * 6, rr.position.y - 36, 2, 2), c)
 	_draw_fog()
+	_draw_occupancy()
 	# place names
 	if show_names:
 		for rid in rooms:

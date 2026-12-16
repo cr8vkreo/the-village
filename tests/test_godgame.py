@@ -82,16 +82,12 @@ def test_approved_idea_gets_a_building_built_with_wood(fast):
             b = god.plan_building("Template House", "Sell budget templates to freelancers.", "q1")
             assert b["status"] == "planned" and b["icon"] == "coin"
             assert god.plan_building("Template House", "again", "q1")["id"] == b["id"]   # one per idea
-            # nothing explored yet: the card says to explore first
-            e = v.db.one("SELECT id FROM god_events WHERE kind='build_site' AND status='open'")
-            ev = god.get_event(e["id"])
-            assert ev["data"]["lots"] == [] and "Explore" in ev["text"]
-            god.decide(ev["id"], "ok")
+            # nothing explored yet: no spot, so the villagers wait (and new land appears for an expedition)
+            god.auto_life()
+            assert v.db.one("SELECT status FROM village_buildings WHERE id=?", (b["id"],))["status"] == "planned"
             st = god.state(); st["explored"] = ["east"]; god.save(st)
             v.layout.set_explored(["east"])
-            ev = god._create("build_site", *god._card_build_site())
-            lot = ev["options"][0]["id"]
-            god.decide(ev["id"], lot)
+            god.auto_life()                       # they pick a spot themselves now
             assert v.db.one("SELECT status FROM village_buildings WHERE id=?", (b["id"],))["status"] == "building"
             assert v.db.one("SELECT stage FROM world_objects WHERE kind='site'")["stage"] == 0
             # no wood, no work
@@ -145,14 +141,14 @@ def test_bless_rebuke_and_the_honor_board(fast):
         with Running(fast) as srv:
             v, god = srv.vault, srv.vault.god
             v.work.casual_enabled = False
-            st = god.state(); st["favor"] = 2; god.save(st)
-            assert srv.req("POST", "/api/god/bless/ada", {"reason": "great niche research"})[0] == 409
-            god.add(favor=20)
+            before = v.economy.coins("ada")
             code, s = srv.req("POST", "/api/god/bless/ada", {"reason": "great niche research"})
             assert code == 200 and s["blessings"] == 1 and god.is_blessed("ada")
+            assert v.economy.coins("ada") > before                         # a coin bonus
             assert srv.req("POST", "/api/god/bless/overseer", {})[0] == 404
+            milo0 = v.economy.coins("milo")
             code, s = srv.req("POST", "/api/god/rebuke/milo", {"reason": "copied old ideas"})
-            assert code == 200 and god.in_penance("milo")
+            assert code == 200 and god.in_penance("milo") and v.economy.coins("milo") == milo0 - 25
             assert not v.work._free_for_talk("milo", v.work.chars())       # no idea talks while doing penance
             _, mem = srv.req("GET", "/api/memories?kind=owner_feedback")
             assert any("copied old ideas" in m["text"] for m in mem["items"])

@@ -24,6 +24,7 @@ def cfg(tmp_path):
         "ollama": {"base_url": "http://127.0.0.1:1", "timeout_seconds": 5},
         "cloud": {"secrets_path": str(tmp_path / "secrets.json")},
         "files": {"root": str(tmp_path / "Village Files")},
+        "tools": {"web": False},          # tests never go on the internet (tests/test_tools.py turns it on)
     })
 
 

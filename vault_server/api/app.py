@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+from pathlib import Path
 
 from pydantic import ValidationError
 from starlette.applications import Starlette
@@ -71,7 +72,7 @@ def create_app(vault: Vault | None = None, *, start_background: bool = True) -> 
         snap = v.engine.snapshot()
         return JSONResponse({
             "clock": snap["clock"], "paused": snap["paused"], "occupancy": snap["occupancy"], "sky": snap["sky"],
-            "village_info": v.village,
+            "village_info": v.village, "npcs": sorted(v.roster.npcs()),
             "runtime": snap["characters"],
             "layout": v.layout.to_dict(),
             "world": v.engine.life.objects(),
@@ -395,7 +396,8 @@ def create_app(vault: Vault | None = None, *, start_background: bool = True) -> 
         v = V(request)
         return JSONResponse({**v.god.summary(), "decisions": v.god.list_events(12),
                              "announcements": v.god.list_announcements(10), "honors": v.god.honors(),
-                             "opinions": v.god.opinions(), "sky": v.engine.sky.describe(v.engine.clock.minutes)})
+                             "opinions": v.god.opinions(), "sky": v.engine.sky.describe(v.engine.clock.minutes),
+                             "economy": v.economy.summary()})
 
     async def god_judge(request):
         v = V(request)
@@ -484,6 +486,78 @@ def create_app(vault: Vault | None = None, *, start_background: bool = True) -> 
             return err("No such village", 404)
         except (ValueError, Exception) as e:  # noqa: BLE001
             return err(str(e))
+
+    async def tools_get(request):
+        v = V(request)
+        comfy = await asyncio.to_thread(v.tools.comfy_available)
+        return JSONResponse({"settings": v.tools.settings(), "log": v.tools.log(60), "comfyui": comfy,
+                             "vision_model": v.work.jobs.night.vision_model(),
+                             "vision_agent": (v.work.jobs.night.vision_agent() or {}).get("name")})
+
+    async def tools_put(request):
+        v = V(request)
+        return JSONResponse(v.tools.update_settings(await body(request) or {}))
+
+    # ---------- the Command Center: everything in one view ----------
+    async def command(request):
+        from .. import villages
+        v = V(request)
+        npcs = v.roster.npcs()
+        pins = v.db.get_kv("settings", "roster_pins", {}) or {}
+        coins = v.economy.wallets()
+        honors = {h["id"]: h for h in v.god.honors()}
+        rts = {rt.character_id: rt for rt in v.engine.runtime.values()}
+        people = []
+        for c in v.repo.list():
+            rt = rts.get(c["id"])
+            provider, model = v.work.brain(c)
+            people.append({"id": c["id"], "name": c["name"], "role": c["role"], "model": model, "provider": provider,
+                           "own_model": c.get("model") or "", "coins": coins.get(c["id"]),
+                           "npc": c["id"] in npcs, "pin": pins.get(c["id"]), "is_overseer": c["is_overseer"],
+                           "state": rt.state if rt else "", "activity": rt.activity if rt else "",
+                           "inside": rt.inside if rt else None, "badge": v.god.badge(c["id"]),
+                           "score": (honors.get(c["id"]) or {}).get("score", 0),
+                           "task": (v.work.directives.get(c["id"]) or {}).get("activity", "")})
+        nr = sorted((Path(v.library.root) / "Finished Work" / "Night Reports").glob("*.md"))
+        return JSONResponse({
+            "village": v.village, "villages": villages.load()["villages"], "focus": v.work.focus(),
+            "people": people, "roster_size": v.roster.size(), "economy": v.economy.summary(),
+            "resources": v.resources.latest, "requests": [e for e in v.god.list_events(20) if e["status"] == "open"],
+            "pending_quests": v.db.one("SELECT COUNT(*) n FROM quests WHERE status='pending'")["n"],
+            "night_report": nr[-1].read_text(encoding="utf-8", errors="replace")[:2500] if nr else "",
+            "hardware": v.hardware.report(v.work._installed or None), "tools": v.tools.settings(),
+            "tool_log": v.tools.log(15), "models": v.models(),
+        })
+
+    async def roster_put(request):
+        v = V(request)
+        data = await body(request) or {}
+        if "size" in data:
+            try:
+                v.roster.set_size(int(data["size"]))
+            except (TypeError, ValueError):
+                return err("size must be a number")
+        if "pin" in data:
+            v.roster.pin(str(data.get("cid", "")), data.get("pin"))
+        return JSONResponse({"size": v.roster.size(), "npcs": sorted(v.roster.npcs())})
+
+    async def hardware_get(request):
+        v = V(request)
+        return JSONResponse(v.hardware.report(v.work._installed or None))
+
+    async def hardware_apply(request):
+        v = V(request)
+        data = await body(request) or {}
+        if not data.get("confirm"):
+            return err("Applying a package downloads models (several GB). Send confirm: true.")
+        try:
+            return JSONResponse(v.hardware.apply(str(data.get("package", ""))))
+        except ValueError as e:
+            return err(str(e))
+
+    async def claude_export(request):
+        v = V(request)
+        return JSONResponse({"file": await asyncio.to_thread(v.claude_desk.export)})
 
     async def time_mode(request):
         v = V(request)
@@ -626,6 +700,13 @@ def create_app(vault: Vault | None = None, *, start_background: bool = True) -> 
         Route("/api/chat/{cid}", owner_chat, methods=["POST"]),
         Route("/api/chat/{cid}", owner_chat_history, methods=["GET"]),
         Route("/api/relationships", relationships, methods=["GET"]),
+        Route("/api/tools", tools_get, methods=["GET"]),
+        Route("/api/command", command, methods=["GET"]),
+        Route("/api/roster", roster_put, methods=["PUT"]),
+        Route("/api/hardware", hardware_get, methods=["GET"]),
+        Route("/api/hardware/apply", hardware_apply, methods=["POST"]),
+        Route("/api/claude_desk/export", claude_export, methods=["POST"]),
+        Route("/api/tools", tools_put, methods=["PUT"]),
         Route("/api/villages", villages_list, methods=["GET"]),
         Route("/api/villages", villages_create, methods=["POST"]),
         Route("/api/villages/switch", villages_switch, methods=["POST"]),

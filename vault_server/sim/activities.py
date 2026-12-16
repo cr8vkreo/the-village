@@ -80,12 +80,12 @@ LEISURE = {"stroll", "watch_clouds", "sit_by_pond", "coffee", "feed_birds", "str
 
 # how likely each activity is, by schedule block (before checking it's possible right now)
 WEIGHTS = {
-    "work": {"money_ideas": 4, "plant_tree": 1, "water_trees": 1, "plant_crops": 1, "tend_garden": 1,
+    "work": {"money_ideas": 4, "plant_tree": 1, "plant_crops": 1, "tend_garden": 1,
              "harvest": 1, "flowers": 1, "read": 1, "plant_wild_tree": 1, "wild_flowers": 1, "stroll": 1,
              "fix_fence": 1, "tinker": 1, "check_machines": 1, "tidy_archive": 1, "sweep_square": 1},
     "break": {"cook": 3, "fish": 1, "tend_garden": 1, "read": 1, "money_ideas": 1, "coffee": 2, "stroll": 2,
               "sit_by_pond": 1, "feed_birds": 1, "stretch": 1, "watch_clouds": 1},
-    "free": {"plant_tree": 2, "water_trees": 1, "plant_crops": 2, "tend_garden": 1, "harvest": 2, "cook": 2,
+    "free": {"plant_tree": 2, "plant_crops": 2, "tend_garden": 1, "harvest": 2, "cook": 2,
              "fish": 2, "flowers": 2, "read": 1, "money_ideas": 2, "plant_wild_tree": 2, "wild_flowers": 2,
              "stroll": 3, "pick_berries": 2, "gather_wood": 1, "watch_clouds": 1, "sit_by_pond": 1,
              "feed_birds": 1, "coffee": 1, "visit_cottages": 1, "stretch": 1, "fix_fence": 1, "tinker": 1,

@@ -47,6 +47,8 @@ DEFAULTS: dict = {
     "cloud": {"secrets_path": "config/secrets.json"},
     # The owner's files: Inbox, Library, My Businesses, Objectives.md, Finished Work, Archive.
     "files": {"root": "Village Files"},
+    # Real-world tools (read-only web research, the workshop sandbox, night pictures). See tools.py.
+    "tools": {"web": True, "workshop": True, "image_gen": True},
 }
 
 ENV_OVERRIDES = {

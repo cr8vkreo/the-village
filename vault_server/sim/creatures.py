@@ -80,6 +80,9 @@ class Creatures:
         n = finder["name"].split()[0] if finder else "The finder"
         if choice != "keep":
             return f"{n} let it go."
+        econ = getattr(self.v, "economy", None)
+        if econ and finder:
+            econ.pay(finder["id"], 10, "found something The GOD kept")
         st = self.state()
         if data["type"] == "creature":
             c = {"id": "cr" + uuid.uuid4().hex[:6], **{k: data[k] for k in ("species", "element", "rarity", "color",

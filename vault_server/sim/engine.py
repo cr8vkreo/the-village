@@ -29,7 +29,7 @@ from .activities import VillageLife
 from .clock import VaultClock
 from .sky import Sky, real_clock_target
 from .routine import Intent, routine_intent
-from .states import CharState
+from .states import CharState, Priority
 
 log = logging.getLogger("vault.sim")
 
@@ -39,7 +39,20 @@ MAX_TICK_DT = 2.0                # if the host stalls/sleeps, don't fast-forward
 
 ENERGY_RATE = {  # change per vault minute
     "work": -0.0012, "break": 0.004, "rest": 0.003, "free": 0.0005, "social": 0.0005, "assignment": -0.0015,
+    "night_shift": -0.001,
 }
+
+# the places in front of buildings, and the building you go into from there
+ROOM_BUILDING = {"research": "library", "archives": "archive", "overseer": "townhall", "engineering": "workshop",
+                 "inspection": "inspect", "cafeteria": "cafe", "server": "machine"}
+COTTAGES = ["cottage1", "cottage2", "cottage3"]
+NIGHT_START, NIGHT_END = 22 * 60, 6.5 * 60
+WORKING_STATES = {"working", "researching", "reporting", "awaiting_approval"}
+
+
+def is_night(minute_of_day: float) -> bool:
+    return minute_of_day >= NIGHT_START or minute_of_day < NIGHT_END
+
 
 IntentProvider = Callable[[dict, "Runtime", VaultClock], "Intent | None"]
 
@@ -61,6 +74,7 @@ class Runtime:
     facing: str = "down"
     bubble: str | None = None
     bubble_until: float = 0.0
+    inside: str | None = None       # the building they're inside (sleeping at home, working at their desk)
 
     def public(self) -> dict:
         return {
@@ -69,7 +83,7 @@ class Runtime:
             "goal_room": (self.goal or {}).get("room_id"), "energy": round(self.energy, 3),
             "facing": self.facing, "bubble": self.bubble if self.bubble_until > time.time() else None,
             "conversation": None,
-            "current_task_id": self.current_task_id,
+            "current_task_id": self.current_task_id, "inside": self.inside,
         }
 
 
@@ -202,6 +216,10 @@ class SimulationEngine:
                     arrivals.append(cid)
             for cid in arrivals:
                 self._check_encounters(cid)
+            for cid, rt in self.runtime.items():
+                char = self.characters.get(cid)
+                if char:
+                    rt.inside = self._inside(char, rt)
             self.life.grow(self.clock.minutes)
             self.tick_count += 1
             if self.tick_count % int(self.cfg["save_every_ticks"]) == 0:
@@ -217,7 +235,34 @@ class SimulationEngine:
                 best = intent
         return best
 
+    def home_building(self, char: dict) -> str | None:
+        home = char.get("home_room")
+        if home and home.startswith("bld_"):
+            return home
+        if home == "quarters":
+            return COTTAGES[sum(map(ord, char["id"])) % len(COTTAGES)]
+        return None
+
+    def _inside(self, char: dict, rt: Runtime) -> str | None:
+        """Are they inside a building right now? Asleep at home, or working at their desk."""
+        if rt.path or not rt.room_id:
+            return None
+        kind = (rt.goal or {}).get("kind")
+        if kind == "rest" and rt.room_id == char.get("home_room"):
+            if is_night(self.clock.minute_of_day):
+                rt.activity = "Sleeping"
+            return self.home_building(char)
+        if rt.state in WORKING_STATES or char.get("is_overseer") or kind == "night_shift":
+            return ROOM_BUILDING.get(rt.room_id) or (rt.room_id if rt.room_id.startswith("bld_") else None)
+        return None
+
+    night_owls: set = set()          # who stays up for the night shift (set by the work manager each evening)
+
     def _routine_provider(self, char: dict, rt: Runtime, clock: VaultClock) -> Intent:
+        if char["id"] in self.night_owls and is_night(clock.minute_of_day) and not char.get("is_overseer"):
+            return Intent(key=f"night:{clock.day}", priority=int(Priority.ROUTINE), room_id=char["work_room"],
+                          kind="night_shift", state_on_arrival=str(CharState.WORKING), activity="On the night shift",
+                          reason="night owl")
         base = routine_intent(char, clock.day, clock.minute_of_day, self.room_names)
         return self.life.intent(char, base, clock.minutes)    # no task: everyday village life
 
@@ -258,7 +303,7 @@ class SimulationEngine:
 
         kind = (rt.goal or {}).get("kind")
         if not rt.path and kind in ENERGY_RATE:
-            rt.energy = max(0.0, min(1.0, rt.energy + ENERGY_RATE[kind] * vault_dt))
+            rt.energy = max(0.0, min(1.0, rt.energy + ENERGY_RATE.get(kind, 0.0) * vault_dt))
         return arrived
 
     def _adopt_intent(self, char: dict, rt: Runtime, intent: Intent) -> None:

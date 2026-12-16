@@ -43,9 +43,25 @@ class VillageJobs:
         return getattr(self.v, "library", None)
 
     # ------------------------------------------------------------------ called by the scheduler every second
+    _night = None
+
+    @property
+    def night(self):
+        if self._night is None:
+            from .night import NightShift
+            self._night = NightShift(self)
+        return self._night
+
+    _desk_checked = 0.0
+
     def tick(self) -> None:
         if not self.lib:
             return
+        self.night.tick()
+        desk = getattr(self.v, "claude_desk", None)
+        if desk and time.time() - self._desk_checked > 60 and "claude:desk" not in self.w.running:
+            self._desk_checked = time.time()
+            self.w._spawn("claude:desk", asyncio.to_thread(desk.take_in_guides))
         now = time.time()
         running = self.w.running
         if now - self.lib.last_scan > SCAN_EVERY and "files:scan" not in running:
@@ -190,6 +206,12 @@ class VillageJobs:
         if not free:
             return
         self.last_trip = time.time()
+        tools = getattr(self.v, "tools", None)
+        online = [c for c in free if tools and tools.allowed(c, "web_search") and tools.allowed(c, "web_fetch")]
+        if online and self.w.rng.random() < 0.4:          # sometimes a trip onto the web instead of the Library
+            c = self.w.rng.choice(online)
+            self.w._spawn("trip:" + c["id"], self.web_trip(c))
+            return
         c = self.w.rng.choice(free)
         self.w._spawn("trip:" + c["id"], self.trip(c))
 
@@ -254,6 +276,58 @@ class VillageJobs:
         finally:
             self.w.release(c["id"], key)
 
+    async def web_trip(self, c: dict) -> dict | None:
+        """Research on the web: search, read two pages (as plain text, nothing runs or downloads), come back
+        with ideas. Same as a Library trip otherwise. The notes go in their workshop folder."""
+        key = "trip:" + uuid.uuid4().hex[:6]
+        first = c["name"].split()[0]
+        focus = self.w.focus()
+        topic = focus_mod.text(focus, focus["topic"])
+        tools = self.v.tools
+        self.w.direct(c["id"], key, "research", CharState.RESEARCHING, "Researching online in the Library",
+                      "free time: a web research trip", int(Priority.ROUTINE))
+        try:
+            plan = await self.w.ask(speaker=c, prompt=P.trip_plan_prompt(
+                c, topic, self.owner_notes(800), self.w._quest_digest(8), "the web"), schema=P.TRIP_PLAN_SCHEMA,
+                priority=int(Priority.ROUTINE), purpose="trip-plan", temperature=0.7, max_tokens=250)
+            looking = str(plan.get("looking_for", "ideas"))[:200]
+            words = " ".join(str(x) for x in (plan.get("search_words") or [])) or looking
+            self.w.update_directive(c["id"], activity=f"Searching the web for: {looking}"[:90])
+            results = await asyncio.to_thread(tools.web_search, c, words, 5)
+            pages = []
+            for r in results[:4]:
+                if len(pages) >= 2:
+                    break
+                try:
+                    pages.append(await asyncio.to_thread(tools.web_fetch, c, r["url"], 2500))
+                except Exception:  # noqa: BLE001  (refused or unreachable: try the next one)
+                    continue
+            if not pages:
+                self.bus.publish("trip", f"{first} searched the web for \"{looking}\" but couldn't read anything "
+                                 "useful.", actor_id=c["id"], importance=2)
+                return None
+            excerpts = "\n\n---\n".join(f"Web page: {p['title']} ({p['url']})\n{p['text']}" for p in pages)
+            res = await self.w.ask(speaker=c, prompt=P.trip_result_prompt(c, looking, excerpts, focus_mod.owner(focus),
+                                                                        topic),
+                                   schema=P.TRIP_RESULT_SCHEMA, priority=int(Priority.ROUTINE), purpose="trip-ideas",
+                                   temperature=0.5, max_tokens=900)
+            sources = ", ".join(p["url"] for p in pages)
+            tools.workshop_write(c, f"Web research - {looking[:50]}",
+                                 f"# {looking}\n\nSearched: {words}\nRead: {sources}\n\n{res.get('findings', '')}\n")
+            ideas = [i for i in (res.get("ideas") or []) if isinstance(i, dict)][:2]
+            stored = [q for q in (self.w.store_idea(i.get("title", ""), i.get("idea", ""),
+                                                    f"{i.get('why', '')} (Source: {i.get('source') or sources})", [],
+                                                    [], [c], None, how="came back from the web with")
+                                  for i in ideas) if q]
+            self.bus.publish("trip", f"{first} came back from a web research trip: {str(res.get('findings', ''))[:200]}",
+                             actor_id=c["id"], importance=3 if stored else 2)
+            return res
+        except Exception as e:  # noqa: BLE001
+            log.info("web trip failed: %r", e)
+            return None
+        finally:
+            self.w.release(c["id"], key)
+
     # ------------------------------------------------------------------ the evening meeting
     def _today_for(self, cid: str) -> str:
         since = utcnow()[:10]
@@ -281,8 +355,9 @@ class VillageJobs:
         items = [self.w.get_quest(r["id"]) for r in self.db.all(
             "SELECT id FROM quests WHERE status='collected' ORDER BY created_at")]
         room = "comms"
+        npcs = self.w.npcs()
         attendees = [c for cid, c in chars.items() if not c["is_overseer"] and c.get("role") != "child"
-                     and cid not in self.w.worker_task and cid not in self.w.directives]
+                     and cid not in self.w.worker_task and cid not in self.w.directives and cid not in npcs]
         if collector and collector not in attendees:
             collector = None
         collector = collector or (attendees[0] if attendees else None)

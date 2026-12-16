@@ -147,7 +147,13 @@ class WorkManager:
         return "Supervisor" if c["role"] == "supervisor" else c["name"].split()[0]
 
     def team(self) -> list[dict]:
-        return [c for c in self.chars().values() if not c["is_overseer"] and c["role"] not in ("supervisor", "child")]
+        npcs = self.npcs()
+        return [c for c in self.chars().values() if not c["is_overseer"] and c["role"] not in ("supervisor", "child")
+                and c["id"] not in npcs]
+
+    def npcs(self) -> set:
+        r = getattr(self.v, "roster", None)
+        return r.npcs() if r else set()
 
     @property
     def god(self):
@@ -172,6 +178,12 @@ class WorkManager:
             self._installed = {m.get("name") for m in await self.v.client.tags()}
         except Exception:  # noqa: BLE001
             return
+        for m in self._installed:          # what each model can do (e.g. "vision": it can see pictures)
+            if m not in self._caps:
+                try:
+                    self._caps[m] = (await self.v.client.show(m)).get("capabilities") or []
+                except Exception:  # noqa: BLE001
+                    pass
         # downloads the owner already approved (e.g. the children's small model): start them once the AI is up
         for name in self.db.get_kv("settings", "approved_downloads", []) or []:
             if name not in self._installed and (self.v.downloads.status.get(name) or {}).get("state") not in (
@@ -190,9 +202,30 @@ class WorkManager:
         return brains.resolve(char, self.v.models())
 
     # ------------------------------------------------------------------ model calls
+    OPTIONAL = ("conv:", "mind:", "kid", "announcement", "outcome:", "file-review")
+
+    def route(self, speaker: dict, purpose: str) -> tuple[str, str]:
+        """The model router: which model answers this, right now. Steps down to the small model for optional
+        chatter when the PC is struggling; a villager with plenty of coins can buy a bigger model for important
+        research when the PC has room (it costs them brain time)."""
+        provider, model = self.brain(speaker)
+        if provider != "ollama" or speaker.get("is_overseer"):
+            return provider, model
+        level = (getattr(self.v, "resources", None) and self.v.resources.level) or "ok"
+        if level in ("strained", "overloaded") and purpose.startswith(self.OPTIONAL):
+            return provider, self.child_model()
+        mid = self.v.models().get("mid")
+        econ = getattr(self.v, "economy", None)
+        if (mid and mid != model and purpose in ("trip-ideas", "trip-plan") and level == "ok" and econ
+                and econ.coins(speaker["id"]) >= 150 and econ.can_afford(speaker["id"], "bigger")
+                and not self.v.gateway.queued_more_important_than(int(Priority.IDLE))):
+            econ.charge_brain(speaker["id"], "bigger")
+            return provider, mid
+        return provider, model
+
     async def ask(self, *, speaker: dict, prompt: str, schema: dict, priority: int, purpose: str,
                   temperature: float = 0.5, max_tokens: int = 600, on_queue=None, on_start=None) -> dict:
-        provider, model = self.brain(speaker)
+        provider, model = self.route(speaker, purpose)
         if provider != "ollama":
             try:
                 if on_start:
@@ -658,6 +691,10 @@ class WorkManager:
             if self.god:
                 self.god.on_mission_done()
             self.db.execute("UPDATE quests SET status='done' WHERE mission_id=?", (mid,))
+            econ = getattr(self.v, "economy", None)
+            if econ:
+                for q in self.db.all("SELECT title, proposed_by FROM quests WHERE mission_id=?", (mid,)):
+                    econ.on_done(dict(q))
             self.bus.publish("mission", f"MISSION COMPLETE. Overseer's report: {report.get('summary','')[:300]}",
                              actor_id=(ov or {}).get("id"), importance=4, data={"mission_id": mid})
         except (OllamaUnavailable, InferenceStopped) as e:
@@ -902,6 +939,18 @@ class WorkManager:
     PARENT_SCHEMA = {"type": "object", "properties": {"message": {"type": "string"},
                                                       "good_idea": {"type": "boolean"}}, "required": ["message"]}
 
+    async def ask_image(self, speaker: dict, model: str, image_b64: str, schema: dict, prompt: str) -> dict:
+        """Show a picture to a model that can see (vision). Low priority: it runs at night."""
+        messages = [{"role": "system", "content": P.persona(speaker)},
+                    {"role": "user", "content": prompt, "images": [image_b64]}]
+        keep = "90s" if model in set(self.v.cpu_models()) else None
+        res = await self.v.gateway.submit(
+            lambda: self.v.client.chat(model, messages, format=schema, keep_alive=keep,
+                                       options={"temperature": 0.2, "num_predict": 500, "num_ctx": 4096}),
+            priority=int(Priority.ROUTINE), requester=speaker["id"], purpose="vision", model=model)
+        content = (res.get("message") or {}).get("content") or ""
+        return json.loads(content) if content.strip().startswith("{") else {"description": content, "tags": []}
+
     async def kid_idea(self, kid: dict, parent: dict) -> None:
         """A child tells a parent an idea (smallest model). If the parent likes it, it goes to tonight's meeting."""
         if self.talking(kid["id"]) or self.talking(parent["id"]) or not self._idle_talk_allowed_for_trip():
@@ -1058,7 +1107,8 @@ class WorkManager:
     def _free_for_talk(self, cid: str, chars: dict) -> bool:
         c = chars.get(cid)
         return not (not c or c["is_overseer"] or c.get("role") == "child" or cid in self.directives
-                    or self.talking(cid) or cid in self.worker_task or (self.god and self.god.in_penance(cid)))
+                    or self.talking(cid) or cid in self.worker_task or (self.god and self.god.in_penance(cid))
+                    or cid in self.npcs())
 
     def on_encounter(self, a: str, b: str, room_id: str) -> None:
         if room_id == "quarters" or not self._idle_talk_allowed():
@@ -1269,6 +1319,9 @@ class WorkManager:
         self.memory.add("idea", f"Proposed: {title}", f"{idea} Why: {why}", importance=1)
         if self.god:
             self.god.on_idea()
+        econ = getattr(self.v, "economy", None)
+        if econ:
+            econ.split([p["id"] for p in people], 5, f"idea \"{title[:40]}\"")
         if status == "collected":
             self.bus.publish("quest", f"{names} {how} \"{title}\". It goes to the Overseer at tonight's meeting.",
                              importance=2, data={"quest_id": qid})
@@ -1327,6 +1380,9 @@ class WorkManager:
             ("pending" if forward else "turned_down", r.get("verdict"), int(r.get("score") or 0),
              str(r.get("notes_for_owner", ""))[:800], str(r.get("feedback_to_team", ""))[:800], reviewer,
              q["title"], new_title, json.dumps(steps), json.dumps(owner), qid))
+        econ = getattr(self.v, "economy", None)
+        if econ:
+            econ.on_rating({"title": new_title, "proposed_by": q.get("proposed_by") or []}, int(r.get("score") or 0))
         if forward and self.focus().get("auto_start") and int(r.get("score") or 0) >= 4:
             self.decide_quest(qid, True, auto=True)
         elif forward:
@@ -1367,6 +1423,9 @@ class WorkManager:
             raise ValueError(f"This quest was already {q['status']}.")
         note = (note or "").strip()[:500]
         mission_id = None
+        econ = getattr(self.v, "economy", None)
+        if approve and econ and not auto:
+            econ.on_approved({"title": q["title"], "proposed_by": q.get("proposed_by") or []})
         if approve:
             steps = "; ".join(q["first_steps"])
             owner = "; ".join(q["needs"])

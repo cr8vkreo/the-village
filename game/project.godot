@@ -1,5 +1,5 @@
 ; Engine configuration file.
-; THE VAULT - top-down pixel view. Connects to the Vault backend (default http://127.0.0.1:8420).
+; AI AGENT REALMS - top-down pixel view. Connects to the Vault backend (default http://127.0.0.1:8420).
 
 config_version=5
 
@@ -7,7 +7,7 @@ config_version=5
 
 config/icon="res://icon.png"
 
-config/name="The Village"
+config/name="AI Agent Realms"
 config/description="Living pixel-art view of the AI village (local AI agents)."
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")

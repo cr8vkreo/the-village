@@ -23,6 +23,7 @@ SECONDS = float(sys.argv[1]) if len(sys.argv) > 1 else 90
 tmp = Path(tempfile.mkdtemp())
 cfg = load_config(path=tmp / "none.toml", overrides={
     "database": {"path": str(tmp / "v.db"), "backup_dir": str(tmp / "b")},
+    "tools": {"web": False},
     "simulation": {"seed": 99, "time_mode": "fast", "minutes_per_real_second": 3.0, "tick_seconds": 0.5},
 })
 if len(sys.argv) > 2:          # e.g. "city": record a city-themed village (for screenshots)
@@ -104,7 +105,8 @@ with FakeOllama(delay=0.8) as fake:
         routes, binary = {}, {}
         for path in ["/api/missions", "/api/conversations?limit=30", "/api/conversations?limit=40", "/api/system",
                      "/api/models", "/api/world", "/api/quests", "/api/memories?limit=80", "/api/resources",
-                     "/api/art/looks", "/api/art/objects.json", "/api/providers", "/api/focus", "/api/settings/models", "/api/questions", "/api/files", "/api/briefs", "/api/god"]:
+                     "/api/art/looks", "/api/art/objects.json", "/api/providers", "/api/focus", "/api/settings/models", "/api/questions", "/api/files", "/api/briefs", "/api/god", "/api/command", "/api/tools",
+                     "/api/villages", "/api/relationships"]:
             routes[path] = srv.req("GET", path)[1]
         for m in routes["/api/missions"][:3]:
             routes[f"/api/missions/{m['id']}"] = srv.req("GET", f"/api/missions/{m['id']}")[1]

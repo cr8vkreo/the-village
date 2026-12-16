@@ -78,6 +78,16 @@ var _base_name := ""
 var _base_color := Color.WHITE
 
 
+var npc := false
+
+
+## NPCs (no AI brain right now) have a faded name.
+func set_npc(on: bool) -> void:
+	npc = on
+	name_label.modulate = Color(1, 1, 1, 0.45) if on else Color.WHITE
+	name_label.tooltip_text = "NPC: lives in the village without using the AI (can earn a brain back)" if on else ""
+
+
 ## The GOD's judgement shows on the name: ✦ blessed (gold), … doing penance (grey), ◉ ate the forbidden fruit (violet)
 func set_badge(b: String) -> void:
 	_badge = b
@@ -131,6 +141,8 @@ func reload_sprite() -> void:
 
 func set_runtime(rt: Dictionary, now: float, first: bool = false) -> void:
 	runtime = rt
+	# inside a building (asleep at home, working at a desk): hidden from the street; see the building's view
+	visible = rt.get("inside") == null
 	var target: Vector2 = map.pos(float(rt["x"]), float(rt["y"]))
 	_from = target if first else position
 	if first:

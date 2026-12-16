@@ -1,7 +1,7 @@
-"""THE VAULT launcher: starts the backend (once) and the game (once).
+"""AI AGENT REALMS launcher: starts the backend (once) and the game (once).
 
 - If the Vault backend is already running, it is reused, never started twice.
-- The backend runs in its own terminal window ("THE VAULT - backend").
+- The backend runs in its own terminal window ("AI AGENT REALMS - backend").
 - If the game is already open, a second copy is not started.
 - Godot is found automatically the first time (or you pick it once); the choice
   is remembered in config/godot_path.txt.
@@ -78,7 +78,7 @@ def start_backend(p: int) -> None:
         if backend_up(p):
             return
         time.sleep(0.5)
-    raise RuntimeError("The Vault backend did not start. Look at the 'THE VAULT - backend' window for the error.")
+    raise RuntimeError("The AI Agent Realms backend did not start. Look at the 'AI AGENT REALMS - backend' window for the error.")
 
 
 def linux_terminal() -> list[str] | None:
@@ -87,15 +87,15 @@ def linux_terminal() -> list[str] | None:
         return None
     import shutil
     if shutil.which("gnome-terminal"):
-        return ["gnome-terminal", "--title=THE VAULT - backend", "--"]
+        return ["gnome-terminal", "--title=AI AGENT REALMS - backend", "--"]
     if shutil.which("konsole"):
         return ["konsole", "-e"]
     if shutil.which("xfce4-terminal"):
-        return ["xfce4-terminal", "--title=THE VAULT - backend", "-x"]
+        return ["xfce4-terminal", "--title=AI AGENT REALMS - backend", "-x"]
     if shutil.which("x-terminal-emulator"):
         return ["x-terminal-emulator", "-e"]
     if shutil.which("xterm"):
-        return ["xterm", "-T", "THE VAULT - backend", "-e"]
+        return ["xterm", "-T", "AI AGENT REALMS - backend", "-e"]
     return None
 
 
@@ -219,7 +219,7 @@ def ask_for_godot() -> Path | None:
         from tkinter import filedialog, messagebox
         root = tk.Tk()
         root.withdraw()
-        messagebox.showinfo("THE VAULT", "I couldn't find Godot 4 on this PC.\nPlease select the Godot program "
+        messagebox.showinfo("AI AGENT REALMS", "I couldn't find Godot 4 on this PC.\nPlease select the Godot program "
                                          "(for example Godot_v4.8-stable_win64.exe). You only need to do this once.")
         chosen = filedialog.askopenfilename(title="Select Godot 4",
                                             filetypes=[("Godot", "*.exe" if IS_WIN else "*"), ("All files", "*")])
@@ -278,7 +278,7 @@ def start_game(godot: Path) -> None:
 
 def main() -> int:
     p = port()
-    print("  THE VAULT launcher")
+    print("  AI AGENT REALMS launcher")
     if backend_up(p):
         print("  - Vault backend is already running. Reusing it.")
     else:
@@ -286,7 +286,7 @@ def main() -> int:
         start_backend(p)
         print("  - Vault backend is up.")
     if game_running():
-        print("  - The Vault game is already open. Not starting a second copy.")
+        print("  - The AI Agent Realms game is already open. Not starting a second copy.")
         return 0
     godot = find_godot() or ask_for_godot()
     if not godot:

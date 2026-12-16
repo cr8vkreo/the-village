@@ -19,6 +19,8 @@ const Avatar = preload("res://scripts/avatar.gd")
 const ChatPanel = preload("res://scripts/chat_panel.gd")
 const CreatureNode = preload("res://scripts/creature.gd")
 const VillagesPanel = preload("res://scripts/villages_panel.gd")
+const InteriorPanel = preload("res://scripts/interior_panel.gd")
+const CommandPanel = preload("res://scripts/command_panel.gd")
 
 var map: Node2D
 var people: Node2D
@@ -37,6 +39,8 @@ var avatar: Node2D = null       # The GOD walking among the villagers (Walk mode
 var chat: PanelContainer
 var pets := {}                  # creature id -> node following its finder
 var villages_panel: PanelContainer
+var interior: PanelContainer
+var command: PanelContainer
 var village_slug := ""
 var residents := {}          # id -> Villager node
 var profiles := {}           # id -> profile dict (shared with the panels)
@@ -57,7 +61,7 @@ var _shot_prepared := false
 
 func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
-		for key in ["shot", "shot-delay", "select", "focus", "ops", "edit", "zoom", "panel", "between", "ui-scale", "hour", "weather", "walk", "talk"]:
+		for key in ["shot", "shot-delay", "select", "focus", "ops", "edit", "zoom", "panel", "between", "ui-scale", "hour", "weather", "walk", "talk", "inside"]:
 			if arg.begins_with("--%s=" % key):
 				_shot[key] = arg.substr(key.length() + 3)
 	_started = Time.get_ticks_msec() / 1000.0
@@ -109,6 +113,11 @@ func _ready() -> void:
 	ui.add_child(chat)
 	villages_panel = VillagesPanel.new()
 	ui.add_child(villages_panel)
+	interior = InteriorPanel.new()
+	ui.add_child(interior)
+	command = CommandPanel.new()
+	ui.add_child(command)
+	hud.command_pressed.connect(func(): _close_panels(command); command.open())
 	hud.villages_pressed.connect(func(): _close_panels(villages_panel); villages_panel.open())
 	hud.walk_pressed.connect(_toggle_walk)
 	god_panel.changed.connect(hud.set_god)
@@ -136,7 +145,7 @@ func _ready() -> void:
 
 
 func _close_panels(except: Control) -> void:
-	for p in [ops, editor, quests, accounts, focus_panel, files_panel, god_panel, villages_panel]:
+	for p in [ops, editor, quests, accounts, focus_panel, files_panel, god_panel, villages_panel, command, interior]:
 		if p != except:
 			p.visible = false
 
@@ -273,6 +282,9 @@ func _on_state(state: Dictionary) -> void:
 			residents[cid].queue_free()
 			residents.erase(cid)
 			profiles.erase(cid)
+	var npcs: Array = state.get("npcs", [])
+	for cid in residents:
+		residents[cid].set_npc(npcs.has(cid))
 	_apply_snapshot({"clock": state.get("clock", {}), "paused": state.get("paused", false), "sky": state.get("sky", {}),
 		"occupancy": state.get("occupancy", {}), "characters": state.get("runtime", [])}, true)
 	editor.refresh_profiles()
@@ -307,10 +319,23 @@ func _apply_snapshot(snap: Dictionary, first: bool) -> void:
 	hud.set_clock(label, bool(snap.get("paused", false)))
 	if snap.has("village"):
 		map.village = snap["village"]
+	var occ := {}
+	var inside_rows := []
 	for rt in snap.get("characters", []):
 		var cid := str(rt["id"])
 		if residents.has(cid):
 			residents[cid].set_runtime(rt, now, first)
+		var ins = rt.get("inside")
+		if ins != null:
+			occ[str(ins)] = int(occ.get(str(ins), 0)) + 1
+			if interior.visible and str(ins) == str(interior.building.get("id", "")):
+				inside_rows.append({"cid": cid, "name": str(profiles.get(cid, {}).get("name", cid)),
+					"activity": str(rt.get("activity", "")),
+					"tex": residents[cid].sprite.texture if residents.has(cid) else null})
+	map.occupancy = occ
+	map.queue_redraw()
+	if interior.visible:
+		interior.update_people(inside_rows)
 	# only the newest speaker of each conversation pair shows a bubble
 	var newest := {}
 	for cid in residents:
@@ -444,6 +469,9 @@ func _pick(p: Vector2) -> Dictionary:
 				best = cid
 	if best != "":
 		return {"kind": "character", "id": best}
+	var b: Dictionary = map.building_at(p)
+	if not b.is_empty():
+		return {"kind": "building", "id": str(b["id"]), "data": b}
 	var rid: String = map.room_at(p)
 	return {"kind": "room", "id": rid} if rid != "" else {}
 
@@ -454,6 +482,12 @@ func _select(target: Dictionary) -> void:
 		residents[cid].selected = target.get("kind", "") == "character" and target.get("id", "") == cid
 	if target.is_empty():
 		hud.hide_info()
+		return
+	if target.get("kind") == "building":
+		_close_panels(null)
+		hud.hide_info()
+		interior.open(target["data"])
+		_apply_snapshot(last_snapshot, false)
 		return
 	if target.get("kind") == "character":
 		var cid := str(target["id"])
@@ -565,6 +599,12 @@ func _screenshot_check() -> void:
 			_toggle_walk()
 		if _shot.has("talk"):
 			_talk_to(str(_shot["talk"]))
+		if _shot.has("inside"):
+			for b in layout.get("buildings", []):
+				if str(b["id"]) == str(_shot["inside"]):
+					_select({"kind": "building", "id": str(b["id"]), "data": b})
+		if _shot.get("panel", "") == "command":
+			command.open()
 		if _shot.get("panel", "") == "villages":
 			villages_panel.open()
 		if _shot.get("panel", "") == "god":

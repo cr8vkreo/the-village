@@ -15,6 +15,7 @@ signal files_pressed
 signal god_pressed
 signal walk_pressed
 signal villages_pressed
+signal command_pressed
 
 const AMBER := Color("#ffd35a")
 const OK_C := Color("#6fdc7a")
@@ -194,8 +195,14 @@ func _ready() -> void:
 	god_label.tooltip_text = "Favor: earned when villagers get things done. Wood: from the woods, for new buildings. Food: vegetables, berries and fish. Mood: festivals lift it, storms and quarrels lower it."
 	god_label.mouse_filter = Control.MOUSE_FILTER_STOP
 	gh.add_child(god_label)
+	var cmd := Button.new()
+	cmd.text = "Command Center"
+	cmd.tooltip_text = "Everything in one place: mission, AI brains, coins, requests, tools, the night report, this PC"
+	cmd.add_theme_color_override("font_color", AMBER)
+	cmd.pressed.connect(func(): command_pressed.emit())
+	gh.add_child(cmd)
 	god_btn = Button.new()
-	god_btn.text = "Decisions"
+	god_btn.text = "Gods Desk"
 	god_btn.tooltip_text = "Decide what the villagers bring you, announce something to everyone, see their buildings"
 	god_btn.pressed.connect(func(): god_pressed.emit())
 	gh.add_child(god_btn)
@@ -358,14 +365,17 @@ func set_walking(on: bool) -> void:
 
 
 func set_god(d: Dictionary) -> void:
-	var gems := 0
-	for g in d.get("gems", {}).values():
-		gems += int(g)
-	god_label.text = "✦ Favor %d   Wood %d   Stone %d   Food %d   Gems %d   ♥ %d   ☺ %d/%d" % [int(d.get("favor", 0)),
-		int(d.get("wood", 0)), int(d.get("stone", 0)), int(d.get("food", 0)), gems, int(d.get("mood", 0)),
-		int(d.get("population", 0)), int(d.get("max_population", 12))]
+	var eco: Dictionary = d.get("economy", {})
+	var top = eco.get("wallets", [{}])
+	var rich := ""
+	if top is Array and not top.is_empty() and top[0] is Dictionary and top[0].has("name"):
+		rich = "   Richest: %s %d ◎" % [str(top[0]["name"]).get_slice(" ", 0), int(top[0]["coins"])]
+	god_label.text = "◎ %d treasury · %d in pockets   ♥ %d   ☺ %d" % [int(eco.get("treasury", 0)),
+		int(eco.get("total", 0)), int(d.get("mood", 0)), int(d.get("population", 0))]
+	god_label.tooltip_text = rich.strip_edges()
+	god_label.tooltip_text += "\nThe village economy: villagers earn coins (◎) when their ideas are rated, approved and finished, and pay rent and food every night. 10% of earnings goes to the treasury, which pays for buildings and festivals."
 	var n := int(d.get("open_decisions", 0))
-	god_btn.text = "Decisions (%d)" % n if n > 0 else "Decisions"
+	god_btn.text = "Gods Desk (%d)" % n if n > 0 else "Gods Desk"
 	god_btn.add_theme_color_override("font_color", AMBER if n > 0 else Color.WHITE)
 
 

@@ -1,0 +1,45 @@
+"""The Command Center, the hardware packages and the Claude desk."""
+from fake_ollama import FakeOllama
+from test_api import Running
+from test_work import fast  # noqa: F401
+from vault_server import hardware
+
+
+def test_packages_follow_the_hardware():
+    assert hardware.choose({"ram_gb": 32, "vram_gb": 8, "apple_silicon": False}) == "strong"     # the owner's PC
+    assert hardware.choose({"ram_gb": 16, "vram_gb": None, "apple_silicon": False}) == "standard"
+    assert hardware.choose({"ram_gb": 8, "vram_gb": None, "apple_silicon": False}) == "starter"
+    assert hardware.choose({"ram_gb": 16, "vram_gb": None, "apple_silicon": True}) == "strong"     # M1 16 GB
+    assert hardware.choose({"ram_gb": 64, "vram_gb": None, "apple_silicon": True}) == "ultra"
+    assert hardware.choose({"ram_gb": 64, "vram_gb": 24, "apple_silicon": False}) == "ultra"
+
+
+def test_command_center_hardware_and_claude_desk(fast):
+    with FakeOllama(delay=0.02) as fake:
+        fast["ollama"]["base_url"] = fake.url
+        with Running(fast) as srv:
+            v = srv.vault
+            code, c = srv.req("GET", "/api/command")
+            assert code == 200 and c["people"] and c["roster_size"] >= 3 and "treasury" in c["economy"]
+            ada = next(p for p in c["people"] if p["id"] == "ada")
+            assert ada["model"] and ada["coins"] is not None
+            # the owner pins someone to NPC; the ranking can't override it
+            assert srv.req("PUT", "/api/roster", {"cid": "ada", "pin": "npc"})[0] == 200
+            assert v.roster.is_npc("ada")
+            srv.req("PUT", "/api/roster", {"cid": "ada", "pin": None})
+            # hardware packages need confirmation, then set models, roster and approved downloads
+            assert srv.req("POST", "/api/hardware/apply", {"package": "standard"})[0] == 400
+            code, r = srv.req("POST", "/api/hardware/apply", {"package": "standard", "confirm": True})
+            assert code == 200 and v.models()["worker"] == "qwen3.5:2b" and v.roster.size() == 6
+            assert "qwen3.5:4b" in v.db.get_kv("settings", "approved_downloads", [])
+            # the Claude desk: a digest out, a guide in
+            code, d = srv.req("POST", "/api/claude_desk/export")
+            assert code == 200 and d["file"].startswith("Claude Desk/For Claude/")
+            assert "Village digest for Claude" in (v.library.root / d["file"]).read_text()
+            guide = v.claude_desk.root / "From Claude" / "Better ideas.md"
+            guide.write_text("# Better ideas\nAlways name the first customer.")
+            taken = v.claude_desk.take_in_guides()
+            assert taken and not guide.exists()
+            assert (v.library.root / "Library" / "Guides from Claude" / "Better ideas.md").exists()
+            _, mem = srv.req("GET", "/api/memories?kind=owner_feedback")
+            assert any("first customer" in m["text"] for m in mem["items"])

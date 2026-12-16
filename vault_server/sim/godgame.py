@@ -66,7 +66,8 @@ class GodGame:
 
     # ------------------------------------------------------------------ state
     def state(self) -> dict:
-        st = {"favor": 10, "wood": 0, "mood": 60, "max_population": MAX_POPULATION, "explored": [],
+        from ..roster import MAX_POPULATION as ROSTER_MAX
+        st = {"favor": 10, "wood": 0, "mood": 60, "max_population": ROSTER_MAX, "explored": [],
               "expeditions": [], "families": {}, "festival_until": 0, "last_event_vm": 0, "last_birth_vm": -DAY}
         saved = self.db.get_kv("world_state", "god", None)
         if isinstance(saved, dict):
@@ -113,6 +114,70 @@ class GodGame:
         return st
 
     # ------------------------------------------------------------------ start-up: put the world back as it was
+    # ------------------------------------------------------------------ village life runs itself
+    def auto_life(self) -> None:
+        """What used to be decision cards now just happens, the way a real village would do it."""
+        st = self.state()
+        now = self.now_vm()
+        hour = (now % 1440) / 60
+        day = int(now // 1440)
+        auto = st.setdefault("auto", {})
+        changed = False
+        # a building waiting for a spot: the villagers pick the nearest free lot themselves
+        b = self.db.one("SELECT id, name FROM village_buildings WHERE status='planned' ORDER BY created_at LIMIT 1")
+        if b:
+            lots = self.free_lots()
+            if lots:
+                self.start_building(b["id"], lots[0]["id"])
+                self.bus.publish("god", f"The villagers chose a spot for the {b['name']} and started building.",
+                                 importance=3)
+            elif not self.state()["expeditions"]:
+                self.explorable()                  # no room: new land appears for the next expedition
+        # expeditions: during the day, when two people are free and there's land under fog
+        if 8 <= hour < 16 and not self.state()["expeditions"] and auto.get("explore_day") != day:
+            regs = self._explorable() or (self.explorable() if not self.free_lots() else [])
+            team = self._free_adults(2)
+            if regs and team:
+                auto["explore_day"] = day
+                changed = True
+                self.start_expedition(regs[0]["id"], [c["id"] for c in team])
+        # weddings: close couples marry (at most one a week)
+        if day - auto.get("wedding_day", -99) >= 7 and 10 <= hour < 17:
+            card = self._card_wedding()
+            if card:
+                auto["wedding_day"] = day
+                changed = True
+                st2 = self.state()
+                st2["auto"] = auto
+                self.save(st2)
+                self._do_wedding("bless", card[3])
+                st = self.state()
+                auto = st.setdefault("auto", {})
+        # families: married couples sometimes have a child (village size permitting)
+        if day - auto.get("birth_check", -99) >= 1 and 9 <= hour < 18:
+            auto["birth_check"] = day
+            changed = True
+            pair = self.close_pair()
+            if pair and self.rng.random() < 0.3 and now - st.get("last_birth_vm", -1440) >= 2 * 1440:
+                st2 = self.state()
+                st2["auto"] = auto
+                self.save(st2)
+                self.have_child(*pair)
+                st = self.state()
+                auto = st.setdefault("auto", {})
+        # a festival every seventh evening, paid by the treasury
+        if day % 7 == 6 and 19 <= hour < 20 and auto.get("festival_day") != day:
+            econ = getattr(self.v, "economy", None)
+            if not econ or econ.treasury_spend(30, "the weekly festival"):
+                auto["festival_day"] = day
+                changed = True
+                st["festival_until"] = now + 120
+                self.bus.publish("god", "Festival night in the Town Square! (Idle AI talk rests for two hours.)",
+                                 importance=3)
+        if changed:
+            st["auto"] = auto
+            self.save(st)
+
     def restore(self) -> None:
         st = self.state()
         for land in st.get("frontier", []):          # land discovered beyond the old edge, in order
@@ -461,12 +526,16 @@ class GodGame:
             st["mood_hour"] = hour
             st["mood"] += (1 if st["mood"] < 60 else -1 if st["mood"] > 60 else 0)
             self.save(st)
-        self.maybe_new_event()
+        self.auto_life()
         self.maybe_opinions()
         self.maybe_kid_ideas()
         self.creature_income()
 
     def maybe_new_event(self, force_kind: str | None = None, data_hint: dict | None = None) -> dict | None:
+        """Only requests that really need The GOD become cards now (keep a creature, move a file, the forbidden
+        fruit). Everything else in village life happens by itself (see auto_life)."""
+        if not force_kind or force_kind not in ("find", "retire", "temptation"):
+            return None
         st = self.state()
         open_n = self.db.one("SELECT COUNT(*) n FROM god_events WHERE status='open'")["n"]
         if not force_kind and (open_n >= 2 or self.now_vm() - st["last_event_vm"] < EVENT_GAP_VM):
@@ -816,10 +885,10 @@ class _Standing:
 
     def bless(self, cid: str, reason: str = "") -> dict:
         c = self._char(cid)
-        problem = self.affordable({"favor": BLESS_COST})
-        if problem:
-            raise ValueError(problem)
-        self.add(favor=-BLESS_COST, mood=2)
+        self.add(mood=2)
+        econ = getattr(self.v, "economy", None)
+        if econ:
+            econ.pay(cid, 25, "blessed by The GOD")
         reason = " ".join(str(reason or "").split())[:300] or "for good work"
         s = self.standing(cid)
         s = self._set_standing(cid, blessings=s.get("blessings", 0) + 1, blessed_until=self.now_vm() + BLESS_VM,
@@ -835,6 +904,9 @@ class _Standing:
         s = self.standing(cid)
         s = self._set_standing(cid, rebukes=s.get("rebukes", 0) + 1, penance_until=self.now_vm() + PENANCE_VM,
                                blessed_until=0)
+        econ = getattr(self.v, "economy", None)
+        if econ:
+            econ.pay(cid, -25, "fined by The GOD")
         self.v.work.memory.add("owner_feedback", "The GOD rebuked me", f"The GOD rebuked me: {reason}. "
                                "Do better: avoid repeating it.", character_id=cid, importance=4)
         self.add(mood=-2)
@@ -908,7 +980,7 @@ class _Standing:
                 "unsettles the village.",
                 [{"id": "stop", "label": f"Stop {n}", "detail": f"{n} is disappointed (village mood -2)."},
                  {"id": "allow", "label": "Let them eat", "detail": f"Big-model ideas from {n} for half a day. "
-                                                                    "Village mood -6.", "cost": {"favor": 10}},
+                                                                    "Village mood -6."},
                  {"id": "share", "label": "Let the whole village wonder about it",
                   "detail": "Nobody eats. Everyone talks about it today.", "default": True}],
                 {"cid": c["id"]})

@@ -54,7 +54,17 @@ class Vault:
             log.warning("Couldn't create the Village Files folder: %s", e)
         self.work = WorkManager(self)
         self.engine.life.idle_label = self.work.focus()["status"]
+        from .economy import Economy
+        from .tools import Tools
+        self.economy = Economy(self)
+        self.tools = Tools(self)
         self.god = GodGame(self)
+        from .roster import Roster
+        from .hardware import Hardware
+        from .claude_desk import ClaudeDesk
+        self.roster = Roster(self)
+        self.hardware = Hardware(self)
+        self.claude_desk = ClaudeDesk(self)
         self.god.restore()                     # explored lands and finished buildings back on the map
         self.engine.life.god = self.god
         self.downloads = brains.Downloads(lambda: self.client, self._on_download)
@@ -251,6 +261,10 @@ class Vault:
             villages.found(self, info)
             self.bus.publish("system", f"{info['name']} founded: {info['purpose']}", importance=4)
         villages.receive_envoys(self)
+        try:
+            self.hardware.first_start_check()
+        except Exception as e:  # noqa: BLE001
+            log.info("hardware check failed: %s", e)
         if seeded:
             self.bus.publish("system", f"New village founded with {seeded} residents.", importance=3)
         elif not clean:

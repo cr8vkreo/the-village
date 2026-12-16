@@ -1,10 +1,10 @@
 @echo off
 setlocal EnableExtensions
-title THE VAULT
+title AI AGENT REALMS
 cd /d "%~dp0"
 
 echo.
-echo   THE VAULT - starting up
+echo   AI AGENT REALMS - starting up
 echo   =======================
 echo.
 
@@ -46,7 +46,7 @@ if not exist "config\vault.toml" copy "config\vault.example.toml" "config\vault.
 ".venv\Scripts\python.exe" launcher.py
 if errorlevel 1 goto :fail
 echo.
-echo   Done. The backend runs in the "THE VAULT - backend" window; the game is opening.
+echo   Done. The backend runs in the "AI AGENT REALMS - backend" window; the game is opening.
 echo   This window closes by itself.
 timeout /t 5 >nul
 exit /b 0
@@ -58,7 +58,7 @@ if not errorlevel 1 set "PY=%*"
 exit /b 0
 
 :no_python
-echo   Python 3.11 or newer is not installed on this PC. The Vault needs it.
+echo   Python 3.11 or newer is not installed on this PC. AI Agent Realms needs it.
 echo.
 where winget >nul 2>&1
 if errorlevel 1 goto :manual_python

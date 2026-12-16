@@ -1,7 +1,7 @@
 """Start the Vault backend:  python -m vault_server
 
 This terminal window is the Vault's control box: it shows startup checks and
-important events in plain text. The Vault game is the only screen you need.
+important events in plain text. The AI Agent Realms game is the only screen you need.
 """
 import argparse
 import asyncio
@@ -36,10 +36,10 @@ def main() -> None:
     if os.name == "nt":
         try:
             import ctypes
-            ctypes.windll.kernel32.SetConsoleTitleW("THE VAULT - backend")
+            ctypes.windll.kernel32.SetConsoleTitleW("AI AGENT REALMS - backend")
         except Exception:
             pass
-    parser = argparse.ArgumentParser(description="THE VAULT - local-first AI agent operating system")
+    parser = argparse.ArgumentParser(description="AI Agent Realms - local-first AI agent worlds")
     parser.add_argument("--config", help="Path to vault.toml")
     parser.add_argument("--host")
     parser.add_argument("--port", type=int)
@@ -110,7 +110,7 @@ def main() -> None:
     app.router.lifespan_context = lifespan
 
     print(BAR, flush=True)
-    print("  THE VAULT - backend", flush=True)
+    print("  AI AGENT REALMS - backend", flush=True)
     print(f"  Running on http://{host}:{port}  (the Vault game connects here)", flush=True)
     print("  Keep this window open while you use the Vault. Closing the game is fine:", flush=True)
     print("  the Vault keeps running. Press Ctrl+C here to shut it down cleanly.", flush=True)
@@ -136,7 +136,7 @@ if __name__ == "__main__":
     except Exception as exc:
         import traceback
         traceback.print_exc()
-        print(f"\nThe Vault backend stopped because of an error: {exc}")
+        print(f"\nThe AI Agent Realms backend stopped because of an error: {exc}")
         keep_window_open()
         sys.exit(1)
     else:

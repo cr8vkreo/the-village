@@ -1,5 +1,5 @@
 #!/bin/bash
-# THE VAULT for Ubuntu (and other Linux).
+# AI AGENT REALMS for Ubuntu (and other Linux).
 # First time: right-click this file -> "Run as a Program" (Ubuntu's Files app never runs scripts on a
 # double-click; it opens them in the text editor). Or in a terminal: bash "Start Vault.sh"
 # It sets everything up and adds "The Village" to your app list, so after that you start it from there.
@@ -10,15 +10,15 @@ cd "$(dirname "$SELF")" || exit 1
 # answer questions in, so open one and run there.
 if [ ! -t 0 ] && [ -z "$VAULT_IN_TERMINAL" ] && { [ -n "$DISPLAY" ] || [ -n "$WAYLAND_DISPLAY" ]; }; then
   export VAULT_IN_TERMINAL=1
-  if command -v gnome-terminal >/dev/null 2>&1; then exec gnome-terminal --title="THE VAULT" -- bash "$SELF"
+  if command -v gnome-terminal >/dev/null 2>&1; then exec gnome-terminal --title="AI AGENT REALMS" -- bash "$SELF"
   elif command -v konsole >/dev/null 2>&1; then exec konsole -e bash "$SELF"
-  elif command -v xfce4-terminal >/dev/null 2>&1; then exec xfce4-terminal --title="THE VAULT" -x bash "$SELF"
+  elif command -v xfce4-terminal >/dev/null 2>&1; then exec xfce4-terminal --title="AI AGENT REALMS" -x bash "$SELF"
   elif command -v x-terminal-emulator >/dev/null 2>&1; then exec x-terminal-emulator -e bash "$SELF"
-  elif command -v xterm >/dev/null 2>&1; then exec xterm -T "THE VAULT" -e bash "$SELF"
+  elif command -v xterm >/dev/null 2>&1; then exec xterm -T "AI AGENT REALMS" -e bash "$SELF"
   fi
 fi
 echo ""
-echo "  THE VAULT - starting up"
+echo "  AI AGENT REALMS - starting up"
 echo "  ======================="
 echo ""
 
@@ -87,7 +87,7 @@ if [ ! -f "$DESK" ] || ! grep -q "$(pwd)" "$DESK"; then
 [Desktop Entry]
 Type=Application
 Name=The Village
-Comment=THE VAULT: your local AI village
+Comment=AI AGENT REALMS: your local AI village
 Exec=bash "$(pwd)/Start Vault.sh"
 Path=$(pwd)
 Icon=$(pwd)/game/icon.png
@@ -126,5 +126,5 @@ fi
 chmod +x scripts/backend.command 2>/dev/null
 ./.venv/bin/python launcher.py || fail
 echo ""
-echo "  Done. The backend runs in the 'THE VAULT - backend' window (close it to stop the village)."
+echo "  Done. The backend runs in the 'AI AGENT REALMS - backend' window (close it to stop the village)."
 sleep 4

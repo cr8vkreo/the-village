@@ -17,6 +17,7 @@ var honors: VBoxContainer
 var voices: VBoxContainer
 var friends: VBoxContainer
 var finds: VBoxContainer
+var econ_box: VBoxContainer
 var time_btn: CheckButton
 signal changed(info: Dictionary)
 
@@ -81,13 +82,17 @@ func _ready() -> void:
 	arow.add_child(status)
 
 	# --- decisions
-	body.add_child(_title("Decisions"))
-	body.add_child(_hint("Every few village hours the villagers bring you something to decide. Choices cost Favor, Wood or Food, and change the village. If you don't answer within half a village day, the cautious choice is made for you."))
+	body.add_child(_title("Requests"))
+	body.add_child(_hint("Village life runs itself now (expeditions, building, weddings, festivals). Only things that need you show up here: keeping a creature someone found, moving a file out of the Library, the forbidden fruit."))
 	decisions = VBoxContainer.new()
 	decisions.add_theme_constant_override("separation", 8)
 	body.add_child(decisions)
 
 	# --- buildings
+	body.add_child(_title("Economy"))
+	body.add_child(_hint("Coins (◎) are earned for ideas (+5), each star the Overseer gives (+4), your approval (+40) and finished work (+80). Every night: rent 5, food 3. Bless = +25 bonus, Rebuke = 25 fine. Bigger AI models cost brain time."))
+	econ_box = VBoxContainer.new()
+	body.add_child(econ_box)
 	body.add_child(_title("Buildings for your ideas"))
 	body.add_child(_hint("Every idea you approve gets a building of its own. You pick the spot; the villagers gather wood and build it in their free time."))
 	buildings = VBoxContainer.new()
@@ -170,8 +175,8 @@ func _show_friends(rel: Array) -> void:
 
 func _show(d: Dictionary) -> void:
 	changed.emit(d)
-	stats.text = "[color=%s]✦ Favor %d    Wood %d    Food %d    ♥ Mood %d    ☺ Villagers %d/%d%s[/color]" % [
-		AMBER, int(d.get("favor", 0)), int(d.get("wood", 0)), int(d.get("food", 0)), int(d.get("mood", 0)),
+	stats.text = "[color=%s]Treasury %d ◎    ♥ Mood %d    ☺ Villagers %d/%d%s[/color]" % [
+		AMBER, int(d.get("economy", {}).get("treasury", 0)), int(d.get("mood", 0)),
 		int(d.get("population", 0)), int(d.get("max_population", 12)),
 		("  (%d children)" % int(d.get("children", 0))) if int(d.get("children", 0)) > 0 else ""]
 	if bool(d.get("festival", false)):
@@ -202,6 +207,18 @@ func _show(d: Dictionary) -> void:
 		l.text = "%s %s: %s" % ["✓" if st == "done" else "•", str(b.get("name", "")), txt]
 		l.add_theme_color_override("font_color", Color(GOOD) if st == "done" else Color.WHITE)
 		buildings.add_child(l)
+	for c in econ_box.get_children():
+		c.queue_free()
+	var eco: Dictionary = d.get("economy", {})
+	var head := Label.new()
+	head.text = "Treasury %d ◎ · %d ◎ in villagers' pockets" % [int(eco.get("treasury", 0)), int(eco.get("total", 0))]
+	econ_box.add_child(head)
+	for w in eco.get("wallets", []).slice(0, 12):
+		var l := Label.new()
+		l.text = "  %s: %d ◎" % [str(w.get("name", "")), int(w.get("coins", 0))]
+		if int(w.get("coins", 0)) < 0:
+			l.add_theme_color_override("font_color", Color("#ff8a7a"))
+		econ_box.add_child(l)
 	for c in finds.get_children():
 		c.queue_free()
 	var names := {}

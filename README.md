@@ -1,4 +1,4 @@
-# THE VAULT (now: The Village)
+# AI Agent Realms (formerly THE VAULT)
 
 A local-first AI agent operating system, shown as a living underground facility.
 The Overseer and its specialist residents live on daily routines, and a local model (Ollama) will provide their reasoning.
@@ -230,3 +230,28 @@ The bar under the top bar shows the village's **Favor, Wood, Food, Mood and popu
 - A **festival** pauses idle AI talk for two village hours, so the PC gets a rest too.
 
 All of this is plain code: it costs the PC almost nothing.
+
+## Day and night, the economy, tools and the Command Center
+
+- **Night (22:00–06:30):** most villagers go home, go inside and sleep, and use no AI, so the PC rests.
+  The night shift stays up: the Overseer, with the strongest model and the PC to itself, reviews the day
+  (Finished Work/Night Reports) and writes a plan for one approved idea. The night owl with "eyes" (a model
+  that can see pictures) reads the images in your Village Files, and draws pictures with ComfyUI if it's
+  running on this PC.
+- **Look inside:** click any building to see who's inside and what they're doing. A gold badge on a roof
+  shows how many people are in there.
+- **Economy:** every villager has coins (◎). They earn them for ideas (more for good ratings, your approval
+  and finished work) and pay rent and food every night. 10% goes to the treasury, which pays for buildings,
+  festivals and newcomers. Bless = +25 bonus, Rebuke = 25 fine. Village life (expeditions, building,
+  weddings, festivals) runs by itself. Only real requests come to you.
+- **Many villagers, few AI brains:** the village can grow to 30. Only the most useful villagers keep an AI
+  brain (the AI roster, sized for your PC); the rest live as NPCs. The ranking is redone every night, and you
+  can pin anyone.
+- **Model router:** optional chatter drops to the smallest model when the PC is struggling; villagers with
+  plenty of coins can buy a bigger model for important research.
+- **Tools** (Command Center → Tools): read-only web research (the Vault downloads pages as plain text: no
+  scripts, no downloads, never your home network; optional allowed-sites list), a Workshop folder per
+  villager, night pictures. Every use is logged. Email comes later.
+- **Command Center:** mission, AI brains, coins, what everyone is doing, requests, tools, the night report,
+  this PC's model package (it checks your hardware and recommends one), and the Claude desk (write a digest
+  for Claude; drop Claude's guides into Village Files/Claude Desk/From Claude and every villager learns them).

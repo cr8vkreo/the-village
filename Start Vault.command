@@ -1,10 +1,10 @@
 #!/bin/bash
-# THE VAULT for macOS: double-click this file to start the village.
+# AI AGENT REALMS for macOS: double-click this file to start the village.
 # (The first time, macOS may block it: right-click it, choose Open, then Open again.)
 cd "$(dirname "$0")" || exit 1
-printf '\033]0;THE VAULT\007'
+printf '\033]0;AI AGENT REALMS\007'
 echo ""
-echo "  THE VAULT - starting up"
+echo "  AI AGENT REALMS - starting up"
 echo "  ======================="
 echo ""
 
@@ -76,6 +76,6 @@ fi
 chmod +x scripts/backend.command 2>/dev/null
 ./.venv/bin/python launcher.py || fail
 echo ""
-echo "  Done. The backend runs in the 'THE VAULT - backend' window (close it to stop the village)."
+echo "  Done. The backend runs in the 'AI AGENT REALMS - backend' window (close it to stop the village)."
 echo "  You can close this window."
 sleep 4

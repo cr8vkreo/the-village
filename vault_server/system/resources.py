@@ -78,6 +78,9 @@ class ResourceWatch:
         vram_gb = round(gpu["mem_total_mb"] / 1024, 1) if gpu else None
         mode = self.v.ai_mode() if hasattr(self.v, "ai_mode") else ("gpu" if gpu else "cpu")
         residents = [c for c in residents if c.get("role") != "child"]     # children use no AI
+        roster = getattr(self.v, "roster", None)
+        if roster:
+            residents = [c for c in residents if not roster.is_npc(c["id"])]     # NPCs use no AI either
         rec = 3 if mode == "cpu" else recommended_residents(vram_gb)
         cpu_pinned = set(self.v.cpu_models()) if hasattr(self.v, "cpu_models") else set()
         models_in_use = sorted({brains.resolve(c, self.v.models())[1] for c in residents})
