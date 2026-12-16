@@ -1,0 +1,701 @@
+{
+ "_comment": "The village, in tiles (16 px). Everything here is data: the backend walks on it, the game draws it. Locations keep the old room ids so roles, schedules and saved data still match. Day 2: the world reaches east and south; those lands start unexplored (fog).",
+ "name": "The Village",
+ "width": 100,
+ "height": 70,
+ "border": 2,
+ "buildings": [
+  {
+   "id": "library",
+   "name": "Library",
+   "x": 4,
+   "y": 3,
+   "w": 8,
+   "h": 5,
+   "style": "blue"
+  },
+  {
+   "id": "archive",
+   "name": "Archive House",
+   "x": 14,
+   "y": 3,
+   "w": 6,
+   "h": 5,
+   "style": "brown"
+  },
+  {
+   "id": "townhall",
+   "name": "Town Hall",
+   "x": 21,
+   "y": 2,
+   "w": 9,
+   "h": 6,
+   "style": "red"
+  },
+  {
+   "id": "workshop",
+   "name": "Workshop",
+   "x": 32,
+   "y": 3,
+   "w": 7,
+   "h": 5,
+   "style": "grey"
+  },
+  {
+   "id": "inspect",
+   "name": "Inspector's Office",
+   "x": 41,
+   "y": 3,
+   "w": 6,
+   "h": 5,
+   "style": "blue"
+  },
+  {
+   "id": "cafe",
+   "name": "Café",
+   "x": 3,
+   "y": 16,
+   "w": 8,
+   "h": 5,
+   "style": "red"
+  },
+  {
+   "id": "machine",
+   "name": "Machine House",
+   "x": 33,
+   "y": 16,
+   "w": 6,
+   "h": 4,
+   "style": "grey"
+  },
+  {
+   "id": "cottage1",
+   "name": "Cottage",
+   "x": 3,
+   "y": 27,
+   "w": 5,
+   "h": 4,
+   "style": "brown"
+  },
+  {
+   "id": "cottage2",
+   "name": "Cottage",
+   "x": 10,
+   "y": 27,
+   "w": 5,
+   "h": 4,
+   "style": "red"
+  },
+  {
+   "id": "cottage3",
+   "name": "Cottage",
+   "x": 17,
+   "y": 27,
+   "w": 5,
+   "h": 4,
+   "style": "blue"
+  }
+ ],
+ "water": [
+  {
+   "x": 23,
+   "y": 25,
+   "w": 8,
+   "h": 5
+  },
+  {
+   "x": 62,
+   "y": 36,
+   "w": 3,
+   "h": 14
+  },
+  {
+   "x": 62,
+   "y": 52,
+   "w": 3,
+   "h": 16
+  },
+  {
+   "x": 80,
+   "y": 58,
+   "w": 9,
+   "h": 5
+  }
+ ],
+ "roads": [
+  {
+   "x": 2,
+   "y": 12,
+   "w": 46,
+   "h": 2
+  },
+  {
+   "x": 24,
+   "y": 8,
+   "w": 3,
+   "h": 4
+  },
+  {
+   "x": 24,
+   "y": 14,
+   "w": 3,
+   "h": 7
+  },
+  {
+   "x": 7,
+   "y": 14,
+   "w": 2,
+   "h": 2
+  },
+  {
+   "x": 7,
+   "y": 21,
+   "w": 2,
+   "h": 6
+  },
+  {
+   "x": 35,
+   "y": 14,
+   "w": 2,
+   "h": 2
+  },
+  {
+   "x": 48,
+   "y": 12,
+   "w": 50,
+   "h": 2
+  },
+  {
+   "x": 39,
+   "y": 14,
+   "w": 2,
+   "h": 54
+  },
+  {
+   "x": 41,
+   "y": 50,
+   "w": 57,
+   "h": 2
+  },
+  {
+   "x": 72,
+   "y": 14,
+   "w": 2,
+   "h": 36
+  }
+ ],
+ "locations": [
+  {
+   "id": "research",
+   "name": "Library",
+   "kind": "research",
+   "x": 3,
+   "y": 8,
+   "w": 10,
+   "h": 4,
+   "capacity": 4,
+   "purpose": "Research, investigation and research reports."
+  },
+  {
+   "id": "archives",
+   "name": "Archive House",
+   "kind": "archives",
+   "x": 13,
+   "y": 8,
+   "w": 8,
+   "h": 4,
+   "capacity": 4,
+   "purpose": "Documents, the village memory and knowledge retrieval."
+  },
+  {
+   "id": "overseer",
+   "name": "Town Hall",
+   "kind": "office",
+   "x": 21,
+   "y": 8,
+   "w": 9,
+   "h": 4,
+   "capacity": 4,
+   "purpose": "The Overseer's office: goals, owner communication and final reports."
+  },
+  {
+   "id": "engineering",
+   "name": "Workshop",
+   "kind": "engineering",
+   "x": 31,
+   "y": 8,
+   "w": 9,
+   "h": 4,
+   "capacity": 4,
+   "purpose": "Building, coding and testing."
+  },
+  {
+   "id": "inspection",
+   "name": "Inspector's Office",
+   "kind": "inspection",
+   "x": 40,
+   "y": 8,
+   "w": 8,
+   "h": 4,
+   "capacity": 4,
+   "purpose": "Checking work for accuracy and quality."
+  },
+  {
+   "id": "comms",
+   "name": "Town Square",
+   "kind": "comms",
+   "x": 21,
+   "y": 14,
+   "w": 9,
+   "h": 6,
+   "capacity": 8,
+   "purpose": "The Supervisor's post by the notice board: tasks are handed out and work is reported here."
+  },
+  {
+   "id": "cafeteria",
+   "name": "Café",
+   "kind": "cafeteria",
+   "x": 2,
+   "y": 21,
+   "w": 10,
+   "h": 4,
+   "capacity": 8,
+   "purpose": "Meals, cooking and breaks."
+  },
+  {
+   "id": "garden",
+   "name": "Vegetable Garden",
+   "kind": "garden",
+   "x": 13,
+   "y": 15,
+   "w": 7,
+   "h": 8,
+   "capacity": 4,
+   "purpose": "Planting and tending crops."
+  },
+  {
+   "id": "server",
+   "name": "Machine House",
+   "kind": "server",
+   "x": 32,
+   "y": 20,
+   "w": 8,
+   "h": 3,
+   "capacity": 3,
+   "purpose": "Where the AI runs: model status, PC load, queue."
+  },
+  {
+   "id": "orchard",
+   "name": "Orchard",
+   "kind": "orchard",
+   "x": 41,
+   "y": 15,
+   "w": 7,
+   "h": 10,
+   "capacity": 4,
+   "purpose": "Planting and caring for fruit trees."
+  },
+  {
+   "id": "pond",
+   "name": "Pond",
+   "kind": "pond",
+   "x": 21,
+   "y": 21,
+   "w": 11,
+   "h": 4,
+   "capacity": 4,
+   "purpose": "Fishing and quiet thinking."
+  },
+  {
+   "id": "quarters",
+   "name": "Cottages",
+   "kind": "quarters",
+   "x": 2,
+   "y": 25,
+   "w": 20,
+   "h": 2,
+   "capacity": 10,
+   "purpose": "Homes. Rest and sleep."
+  },
+  {
+   "id": "east_gate",
+   "name": "East Gate",
+   "kind": "gate",
+   "purpose": "where the road leaves for the woods",
+   "capacity": 4,
+   "x": 44,
+   "y": 12,
+   "w": 4,
+   "h": 3
+  },
+  {
+   "id": "south_gate",
+   "name": "South Gate",
+   "kind": "gate",
+   "purpose": "where the road leaves for the fields",
+   "capacity": 4,
+   "x": 37,
+   "y": 28,
+   "w": 5,
+   "h": 4
+  },
+  {
+   "id": "woods_clearing",
+   "name": "Woods Clearing",
+   "kind": "region",
+   "purpose": "a clearing in the woods",
+   "capacity": 6,
+   "x": 66,
+   "y": 9,
+   "w": 6,
+   "h": 3,
+   "region": "east"
+  },
+  {
+   "id": "fields_crossing",
+   "name": "Field Crossing",
+   "kind": "region",
+   "purpose": "where the field roads meet",
+   "capacity": 6,
+   "x": 34,
+   "y": 46,
+   "w": 4,
+   "h": 4,
+   "region": "south"
+  },
+  {
+   "id": "riverbank",
+   "name": "Riverbank",
+   "kind": "region",
+   "purpose": "by the river and the bridge",
+   "capacity": 6,
+   "x": 57,
+   "y": 46,
+   "w": 5,
+   "h": 4,
+   "region": "southeast"
+  }
+ ],
+ "plots": {
+  "orchard": [
+   [
+    42,
+    16
+   ],
+   [
+    44,
+    16
+   ],
+   [
+    46,
+    16
+   ],
+   [
+    42,
+    19
+   ],
+   [
+    44,
+    19
+   ],
+   [
+    46,
+    19
+   ],
+   [
+    42,
+    22
+   ],
+   [
+    44,
+    22
+   ],
+   [
+    46,
+    22
+   ]
+  ],
+  "garden": [
+   [
+    14,
+    16
+   ],
+   [
+    15,
+    16
+   ],
+   [
+    16,
+    16
+   ],
+   [
+    17,
+    16
+   ],
+   [
+    18,
+    16
+   ],
+   [
+    14,
+    18
+   ],
+   [
+    15,
+    18
+   ],
+   [
+    16,
+    18
+   ],
+   [
+    17,
+    18
+   ],
+   [
+    18,
+    18
+   ],
+   [
+    14,
+    20
+   ],
+   [
+    15,
+    20
+   ],
+   [
+    16,
+    20
+   ],
+   [
+    17,
+    20
+   ],
+   [
+    18,
+    20
+   ]
+  ],
+  "comms": [
+   [
+    21,
+    14
+   ],
+   [
+    29,
+    14
+   ],
+   [
+    21,
+    19
+   ],
+   [
+    29,
+    19
+   ],
+   [
+    23,
+    14
+   ],
+   [
+    27,
+    14
+   ]
+  ],
+  "pond": [
+   [
+    22,
+    24
+   ],
+   [
+    25,
+    24
+   ],
+   [
+    28,
+    24
+   ],
+   [
+    31,
+    24
+   ]
+  ],
+  "cafeteria": [
+   [
+    3,
+    22
+   ],
+   [
+    6,
+    22
+   ],
+   [
+    9,
+    22
+   ]
+  ]
+ },
+ "village": {
+  "x": 0,
+  "y": 0,
+  "w": 50,
+  "h": 34,
+  "thickness": 2,
+  "gates": [
+   {
+    "x": 48,
+    "y": 12,
+    "w": 2,
+    "h": 2,
+    "to": "east"
+   },
+   {
+    "x": 39,
+    "y": 32,
+    "w": 2,
+    "h": 2,
+    "to": "south"
+   }
+  ]
+ },
+ "regions": [
+  {
+   "id": "east",
+   "name": "Whispering Woods",
+   "x": 50,
+   "y": 2,
+   "w": 48,
+   "h": 32,
+   "terrain": "woods",
+   "requires": [],
+   "gate": "east_gate",
+   "blurb": "Old woods east of the village: firewood, berries and quiet clearings."
+  },
+  {
+   "id": "south",
+   "name": "Golden Fields",
+   "x": 2,
+   "y": 34,
+   "w": 48,
+   "h": 34,
+   "terrain": "fields",
+   "requires": [],
+   "gate": "south_gate",
+   "blurb": "Wide open fields south of the village: room for big buildings."
+  },
+  {
+   "id": "southeast",
+   "name": "Riverlands",
+   "x": 50,
+   "y": 34,
+   "w": 48,
+   "h": 34,
+   "terrain": "river",
+   "requires": [
+    "east",
+    "south"
+   ],
+   "gate": "south_gate",
+   "blurb": "A river, a lake and green meadows. Reachable once the woods or the fields are explored."
+  }
+ ],
+ "lots": [
+  {
+   "id": "lot1",
+   "region": "east",
+   "x": 55,
+   "y": 4,
+   "w": 7,
+   "h": 5
+  },
+  {
+   "id": "lot2",
+   "region": "east",
+   "x": 80,
+   "y": 4,
+   "w": 7,
+   "h": 5
+  },
+  {
+   "id": "lot3",
+   "region": "east",
+   "x": 58,
+   "y": 18,
+   "w": 7,
+   "h": 5
+  },
+  {
+   "id": "lot4",
+   "region": "east",
+   "x": 82,
+   "y": 18,
+   "w": 7,
+   "h": 5
+  },
+  {
+   "id": "lot5",
+   "region": "south",
+   "x": 8,
+   "y": 39,
+   "w": 7,
+   "h": 5
+  },
+  {
+   "id": "lot6",
+   "region": "south",
+   "x": 22,
+   "y": 39,
+   "w": 7,
+   "h": 5
+  },
+  {
+   "id": "lot7",
+   "region": "south",
+   "x": 8,
+   "y": 54,
+   "w": 7,
+   "h": 5
+  },
+  {
+   "id": "lot8",
+   "region": "south",
+   "x": 24,
+   "y": 55,
+   "w": 7,
+   "h": 5
+  },
+  {
+   "id": "lot9",
+   "region": "southeast",
+   "x": 50,
+   "y": 40,
+   "w": 7,
+   "h": 5
+  },
+  {
+   "id": "lot10",
+   "region": "southeast",
+   "x": 76,
+   "y": 40,
+   "w": 7,
+   "h": 5
+  },
+  {
+   "id": "lot11",
+   "region": "southeast",
+   "x": 68,
+   "y": 56,
+   "w": 7,
+   "h": 5
+  },
+  {
+   "id": "lot12",
+   "region": "southeast",
+   "x": 88,
+   "y": 42,
+   "w": 7,
+   "h": 5
+  }
+ ]
+}

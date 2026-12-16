@@ -1,0 +1,23 @@
+# Tag a version (for example: git tag v1.2 && git push --tags) and GitHub builds ready-to-download
+# packages for Windows and Mac (one Mac package works on both Intel and Apple Silicon).
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the packages
+        run: |
+          mkdir -p dist
+          COMMON="vault_server game config scripts tests launcher.py requirements.txt requirements-dev.txt README.md ARCHITECTURE.md"
+          zip -qr "dist/The-Village-Windows.zip" $COMMON "Start Vault.bat" -x "*__pycache__*" "game/.godot/*"
+          zip -qr "dist/The-Village-Mac-Intel-and-Apple-Silicon.zip" $COMMON "Start Vault.command" -x "*__pycache__*" "game/.godot/*"
+          zip -qr "dist/The-Village-Linux.zip" $COMMON "Start Vault.sh" -x "*__pycache__*" "game/.godot/*"
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip

@@ -1,0 +1,224 @@
+extends PanelContainer
+## The GOD's desk: speak to the whole village, make the decisions the villagers bring you,
+## and watch the buildings they put up for your approved ideas. Pure game logic on the backend:
+## nothing here uses the AI (except a couple of villagers answering your announcement).
+
+const AMBER := "#ffd35a"
+const MUTED := "#9c917a"
+const GOOD := "#6fdc7a"
+
+var announce_edit: TextEdit
+var status: Label
+var stats: RichTextLabel
+var decisions: VBoxContainer
+var buildings: VBoxContainer
+var history: VBoxContainer
+signal changed(info: Dictionary)
+
+
+func _ready() -> void:
+	anchor_left = 0.5
+	anchor_right = 0.5
+	anchor_bottom = 1.0
+	offset_left = -400
+	offset_right = 400
+	offset_top = 58
+	offset_bottom = -40
+	visible = false
+	var root := VBoxContainer.new()
+	root.add_theme_constant_override("separation", 8)
+	add_child(root)
+	var top := HBoxContainer.new()
+	root.add_child(top)
+	var header := Label.new()
+	header.text = "THE GOD'S DESK"
+	header.add_theme_font_size_override("font_size", 20)
+	header.add_theme_color_override("font_color", Color(AMBER))
+	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(header)
+	var close := Button.new()
+	close.text = "Close ✕"
+	close.pressed.connect(func(): visible = false)
+	top.add_child(close)
+	stats = RichTextLabel.new()
+	stats.bbcode_enabled = true
+	stats.fit_content = true
+	stats.scroll_active = false
+	root.add_child(stats)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	root.add_child(scroll)
+	var body := VBoxContainer.new()
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 10)
+	scroll.add_child(body)
+
+	# --- announcement
+	body.add_child(_title("Speak to the whole village"))
+	body.add_child(_hint("Everyone hears it and follows it in their talks, trips and the evening meeting for the next few village days. A couple of villagers will say what they make of it."))
+	announce_edit = TextEdit.new()
+	announce_edit.custom_minimum_size = Vector2(0, 64)
+	announce_edit.placeholder_text = "e.g. This week, only ideas I can start for under $50. No ads, no cold calls."
+	announce_edit.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	body.add_child(announce_edit)
+	var arow := HBoxContainer.new()
+	body.add_child(arow)
+	var abtn := Button.new()
+	abtn.text = "Announce"
+	abtn.pressed.connect(_announce)
+	arow.add_child(abtn)
+	status = Label.new()
+	status.add_theme_color_override("font_color", Color(GOOD))
+	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	arow.add_child(status)
+
+	# --- decisions
+	body.add_child(_title("Decisions"))
+	body.add_child(_hint("Every few village hours the villagers bring you something to decide. Choices cost Favor, Wood or Food, and change the village. If you don't answer within half a village day, the cautious choice is made for you."))
+	decisions = VBoxContainer.new()
+	decisions.add_theme_constant_override("separation", 8)
+	body.add_child(decisions)
+
+	# --- buildings
+	body.add_child(_title("Buildings for your ideas"))
+	body.add_child(_hint("Every idea you approve gets a building of its own. You pick the spot; the villagers gather wood and build it in their free time."))
+	buildings = VBoxContainer.new()
+	body.add_child(buildings)
+
+	body.add_child(_title("Recent announcements"))
+	history = VBoxContainer.new()
+	body.add_child(history)
+	VaultAPI.god_changed.connect(func(): if visible: refresh())
+
+
+func _title(t: String) -> Label:
+	var l := Label.new()
+	l.text = t
+	l.add_theme_font_size_override("font_size", 16)
+	l.add_theme_color_override("font_color", Color(AMBER))
+	return l
+
+
+func _hint(t: String) -> Label:
+	var l := Label.new()
+	l.text = t
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.add_theme_color_override("font_color", Color(MUTED))
+	l.add_theme_font_size_override("font_size", 13)
+	return l
+
+
+func open() -> void:
+	visible = true
+	refresh()
+
+
+func refresh() -> void:
+	VaultAPI.request_json(HTTPClient.METHOD_GET, "/api/god", func(code, data):
+		if code == 200 and data is Dictionary:
+			_show(data))
+
+
+func _show(d: Dictionary) -> void:
+	changed.emit(d)
+	stats.text = "[color=%s]✦ Favor %d    Wood %d    Food %d    ♥ Mood %d    ☺ Villagers %d/%d%s[/color]" % [
+		AMBER, int(d.get("favor", 0)), int(d.get("wood", 0)), int(d.get("food", 0)), int(d.get("mood", 0)),
+		int(d.get("population", 0)), int(d.get("max_population", 12)),
+		("  (%d children)" % int(d.get("children", 0))) if int(d.get("children", 0)) > 0 else ""]
+	if bool(d.get("festival", false)):
+		stats.text += "\n[color=#ff8fb0]Festival in the Town Square! Idle AI talk is paused, the PC rests.[/color]"
+	for e in d.get("expeditions", []):
+		stats.text += "\n[color=%s]Explorers are out in the %s.[/color]" % [GOOD, str(e.get("region", ""))]
+	for c in decisions.get_children():
+		c.queue_free()
+	var open_n := 0
+	for e in d.get("decisions", []):
+		if str(e.get("status")) == "open":
+			open_n += 1
+			decisions.add_child(_card(e))
+	if open_n == 0:
+		decisions.add_child(_hint("Nothing to decide right now."))
+	for e in d.get("decisions", []):
+		if str(e.get("status")) != "open":
+			var l := _hint("• %s → %s" % [str(e.get("title", "")), str(e.get("result", ""))])
+			decisions.add_child(l)
+	for c in buildings.get_children():
+		c.queue_free()
+	if d.get("buildings", []).is_empty():
+		buildings.add_child(_hint("None yet. Approve an idea on the Quest board."))
+	for b in d.get("buildings", []):
+		var st := str(b.get("status"))
+		var txt: String = {"planned": "waiting for a spot", "building": "being built %d/%d" % [int(b.get("progress", 0)), int(b.get("needed", 6))], "done": "finished"}.get(st, st)
+		var l := Label.new()
+		l.text = "%s %s: %s" % ["✓" if st == "done" else "•", str(b.get("name", "")), txt]
+		l.add_theme_color_override("font_color", Color(GOOD) if st == "done" else Color.WHITE)
+		buildings.add_child(l)
+	for c in history.get_children():
+		c.queue_free()
+	for a in d.get("announcements", []).slice(0, 5):
+		history.add_child(_hint("“%s”" % str(a.get("text", ""))))
+
+
+func _card(e: Dictionary) -> Control:
+	var p := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color("#2a2219")
+	sb.border_color = Color(AMBER)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(4)
+	sb.set_content_margin_all(8)
+	p.add_theme_stylebox_override("panel", sb)
+	var vb := VBoxContainer.new()
+	p.add_child(vb)
+	var t := Label.new()
+	t.text = str(e.get("title", ""))
+	t.add_theme_font_size_override("font_size", 16)
+	t.add_theme_color_override("font_color", Color(AMBER))
+	vb.add_child(t)
+	var body := Label.new()
+	body.text = str(e.get("text", ""))
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vb.add_child(body)
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation", 6)
+	vb.add_child(row)
+	for o in e.get("options", []):
+		var b := Button.new()
+		var cost: Dictionary = o.get("cost", {})
+		var price := []
+		for k in ["favor", "wood", "food"]:
+			if int(cost.get(k, 0)) > 0:
+				price.append("%d %s" % [int(cost[k]), k])
+		b.text = str(o.get("label", "")) + ((" (−%s)" % ", ".join(price)) if not price.is_empty() else "")
+		b.tooltip_text = str(o.get("detail", "")) + ("\n(chosen for you if you don't answer)" if o.get("default", false) else "")
+		var eid := str(e["id"])
+		var oid := str(o["id"])
+		b.pressed.connect(func(): _decide(eid, oid))
+		row.add_child(b)
+	return p
+
+
+func _decide(eid: String, oid: String) -> void:
+	VaultAPI.request_json(HTTPClient.METHOD_POST, "/api/god/decide/" + eid, func(code, data):
+		if code == 200:
+			status.text = str(data.get("result", "Done."))
+		elif data is Dictionary:
+			status.text = str(data.get("error", "Couldn't do that."))
+		refresh(), JSON.stringify({"option": oid}))
+
+
+func _announce() -> void:
+	var text := announce_edit.text.strip_edges()
+	if text.length() < 3:
+		status.text = "Write what you want to say first."
+		return
+	VaultAPI.request_json(HTTPClient.METHOD_POST, "/api/announce", func(code, data):
+		if code == 200:
+			announce_edit.text = ""
+			status.text = "The whole village heard you."
+		else:
+			status.text = str(data.get("error", "Couldn't announce.")) if data is Dictionary else "Couldn't announce."
+		refresh(), JSON.stringify({"text": text}))

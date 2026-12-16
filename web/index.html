@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>THE VAULT</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header>
+    <div class="brand">THE VAULT <span class="ver">M1</span></div>
+    <div class="pills">
+      <span id="pill-conn" class="pill">Connecting…</span>
+      <span id="pill-ollama" class="pill">Ollama ?</span>
+      <span id="pill-model" class="pill">Model jobs –</span>
+    </div>
+    <div class="controls">
+      <button id="btn-pause">❚❚ Pause</button>
+      <button id="btn-stop" class="danger">■ EMERGENCY STOP</button>
+    </div>
+  </header>
+  <main>
+    <div class="stage">
+      <div class="canvas-wrap"><canvas id="vault"></canvas></div>
+      <ul id="ticker" class="evlist ticker"></ul>
+    </div>
+    <aside>
+      <nav>
+        <button class="tab" data-tab="inspector">Inspector</button>
+        <button class="tab" data-tab="workers">Residents</button>
+        <button class="tab" data-tab="events">Events</button>
+        <button class="tab" data-tab="server">Server Room</button>
+        <button class="tab" data-tab="setup">Setup &amp; Models</button>
+      </nav>
+      <div id="panel-inspector" class="panel"></div>
+      <div id="panel-workers" class="panel hidden"></div>
+      <div id="panel-events" class="panel hidden"></div>
+      <div id="panel-server" class="panel hidden"></div>
+      <div id="panel-setup" class="panel hidden"></div>
+    </aside>
+  </main>
+  <dialog id="dlg"></dialog>
+  <div id="toasts"></div>
+  <script src="/static/dist/app.js"></script>
+</body>
+</html>

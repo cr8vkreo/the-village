@@ -1,0 +1,26 @@
+{
+  "width": 40,
+  "elevator_x": 20,
+  "elevator_half_width": 1.5,
+  "floors": 5,
+  "rooms": [
+    {"id": "overseer", "name": "Overseer's Office", "floor": 0, "x0": 22, "x1": 39, "capacity": 4,
+     "kind": "office", "purpose": "Central management, owner communication, task delegation, reports and approval requests."},
+    {"id": "comms", "name": "Communications Room", "floor": 0, "x0": 1, "x1": 18, "capacity": 4,
+     "kind": "comms", "purpose": "Conversation feeds, character messages, meeting history and reports."},
+    {"id": "research", "name": "Research Department", "floor": 1, "x0": 1, "x1": 18, "capacity": 4,
+     "kind": "research", "purpose": "Web research, information gathering, investigation and research reports."},
+    {"id": "archives", "name": "Archives / Library", "floor": 1, "x0": 22, "x1": 39, "capacity": 5,
+     "kind": "archives", "purpose": "Document storage, knowledge retrieval (RAG) and memory organization."},
+    {"id": "engineering", "name": "Engineering Workshop", "floor": 2, "x0": 1, "x1": 18, "capacity": 4,
+     "kind": "engineering", "purpose": "Coding, technical assignments, development tools and testing."},
+    {"id": "inspection", "name": "Inspection Department", "floor": 2, "x0": 22, "x1": 39, "capacity": 4,
+     "kind": "inspection", "purpose": "Verification, quality control, reviewing worker output and testing solutions."},
+    {"id": "cafeteria", "name": "Cafeteria", "floor": 3, "x0": 1, "x1": 18, "capacity": 8,
+     "kind": "cafeteria", "purpose": "Breaks, social interaction and casual conversations."},
+    {"id": "server", "name": "Server Room", "floor": 3, "x0": 22, "x1": 39, "capacity": 3,
+     "kind": "server", "purpose": "Ollama status, model information, CPU/RAM/GPU usage, database and queue status."},
+    {"id": "quarters", "name": "Living Quarters", "floor": 4, "x0": 1, "x1": 18, "capacity": 8,
+     "kind": "quarters", "purpose": "Off-duty rest between shifts."}
+  ]
+}

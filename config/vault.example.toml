@@ -1,0 +1,32 @@
+# Copy this file to config/vault.toml and edit. Anything left out uses the default.
+# Model names and the Ollama address can also be changed live in the interface (Setup & Models).
+
+[server]
+host = "127.0.0.1"   # this machine only. Use "0.0.0.0" to let the game on another computer connect.
+web_dashboard = false   # the old browser dashboard; the game is the main screen now
+console_detail = 2      # which events the terminal shows: 1 = everything, 2 = notable, 3 = important only
+port = 8420
+
+[database]
+path = "data/vault.db"
+backup_dir = "data/backups"
+
+[simulation]
+tick_seconds = 0.5
+minutes_per_real_second = 1.0   # vault clock speed. 1.0 = a vault day lasts 24 real minutes
+save_every_ticks = 10           # full state save every 5 seconds (events are saved instantly)
+
+[ollama]
+# Standalone mode (Ollama on this machine, native or Docker with -p 11434:11434):
+base_url = "http://localhost:11434"
+# Remote inference mode (Ollama on the Windows PC). Use the PC's LAN address:
+# base_url = "http://192.168.1.50:11434"
+timeout_seconds = 600   # first load of a model from disk can take minutes
+keep_alive = "30m"     # keep the model loaded so the slow first load happens rarely
+
+[models]
+overseer = "gemma4:e4b"
+worker = "gemma4:e4b"
+
+[inference]
+max_concurrent = 2    # may be lowered to 1. Values above 2 are ignored: 2 is a hard limit in code.

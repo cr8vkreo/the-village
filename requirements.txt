@@ -1,0 +1,5 @@
+# Runtime (all small, pure-Python or prebuilt wheels; no compiler needed)
+starlette>=0.40
+uvicorn>=0.30
+pydantic>=2.6
+psutil>=5.9

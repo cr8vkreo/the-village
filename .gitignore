@@ -1,0 +1,17 @@
+data/
+.venv/
+__pycache__/
+*.pyc
+config/vault.toml
+.pytest_cache/
+web/node_modules/
+config/secrets.json
+Village Files/
+config/godot_path.txt
+game/.godot/
+game-3d/.godot/
+*.db
+*.db-wal
+*.db-shm
+.DS_Store
+Thumbs.db

@@ -1,0 +1,21 @@
+# Optional: start the Vault automatically on Ubuntu boot (systemd).
+# 1. Edit the two paths and the user below.
+# 2. sudo cp scripts/vault.service /etc/systemd/system/vault.service
+# 3. sudo systemctl daemon-reload && sudo systemctl enable --now vault
+# Stop cleanly with: sudo systemctl stop vault   (state is saved on stop)
+[Unit]
+Description=THE VAULT local AI agent operating system
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+User=YOUR_USER
+WorkingDirectory=/home/YOUR_USER/vault
+ExecStart=/home/YOUR_USER/vault/.venv/bin/python -m vault_server
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGINT
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target
