@@ -92,7 +92,9 @@ def test_expert_talks_run_in_parallel_ask_god_and_remember_his_answers(fast):
                      ["n"] >= 2, timeout=60)
             assert v.db.one("SELECT COUNT(*) n FROM owner_questions")["n"] == 1
             convs = [c for c in v.work.list_conversations(20) if c["kind"] == "idea" and c["status"] != "active"]
-            assert convs and all(c["lines"] >= 4 for c in convs)          # long talks (min 8-4 lines)
+            short = [(c["lines"], v.db.one("SELECT status, end_reason FROM conversations WHERE id=?", (c["id"],)))
+                     for c in convs if c["lines"] < 4]
+            assert convs and not [(n, dict(r)) for n, r in short], short   # long talks (min 8-4 lines)
             assert v.db.one("SELECT COUNT(*) n FROM memories WHERE text LIKE '%Who is good at what%'")["n"] >= 2
             # talk prompts: experts style, God's name, follow-up questions
             assert any("You START this conversation" in p and "The GOD" in p for p in fake.prompts)

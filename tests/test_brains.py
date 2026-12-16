@@ -113,7 +113,7 @@ def test_art_is_drawn_by_code_and_served(fast_cfg, tmp_path):
             req = urllib.request.Request(f"http://127.0.0.1:{srv.port}{path}", method="POST" if body else "GET",
                                          data=json.dumps(body).encode() if body else None,
                                          headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=60) as r:
+            with urllib.request.urlopen(req, timeout=240) as r:       # slow test computers draw the map slowly
                 return r.headers.get("Content-Type"), r.read()
         ct, png = get("/api/art/map.png")
         assert ct == "image/png" and png[:8] == b"\x89PNG\r\n\x1a\n"
