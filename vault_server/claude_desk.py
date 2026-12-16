@@ -54,7 +54,7 @@ class ClaudeDesk:
             money = f" | {coins[c['id']]} coins" if c["id"] in coins else ""
             npc = ", NPC" if c["id"] in npcs else ""
             lines.append(f"- {c['name']} ({c['role']}{npc}): {c.get('specialty', '')}{money}")
-        since = datetime.utcnow().timestamp() - days * 86400
+        since = datetime.now(timezone.utc).timestamp() - days * 86400
         cutoff = datetime.fromtimestamp(since, timezone.utc).strftime("%Y-%m-%d")
         lines += ["", f"## Ideas (last {days} days)"]
         for q in self.db.all("SELECT title, idea, status, overseer_score, overseer_notes, owner_note FROM quests "

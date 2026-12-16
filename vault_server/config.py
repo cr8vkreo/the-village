@@ -43,6 +43,8 @@ DEFAULTS: dict = {
     },
     "models": {"overseer": "gemma4:e4b", "worker": "gemma4:e4b"},
     "inference": {"max_concurrent": 2},
+    # On the first start an old laptop switches itself to the 'tiny' package (see hardware.py).
+    "hardware": {"auto_package": True},
     # API keys for cloud brains (Claude) live in this file on this PC only.
     "cloud": {"secrets_path": "config/secrets.json"},
     # The owner's files: Inbox, Library, My Businesses, Objectives.md, Finished Work, Archive.

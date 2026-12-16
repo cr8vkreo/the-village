@@ -8,7 +8,9 @@ memory, a new graphics card), the village notices and offers the upgrade.
 
 Packages (sizes are the download, roughly):
   tiny     - an old laptop (4 or fewer processor cores, or 8 GB memory or less, no graphics card):
-             the smallest models, 3 AI villagers, one AI request at a time so the laptop stays cool.
+             everyone (the Overseer too) on Qwen 3.5 0.8B (about 1 GB, one model loaded = less memory and
+             no model swapping), 4 AI villagers, one AI request at a time so the laptop stays cool.
+             It is applied by itself on the first start, since it is the only package such a laptop runs well.
   starter  - no graphics card, under 12 GB memory: everyone small, 4 AI villagers.
   standard - no graphics card with 12+ GB, or an 8 GB Apple Silicon Mac: 6 AI villagers.
   strong   - a 6-11 GB graphics card, or a 16-24 GB Mac: the Overseer gets a 9B model, 8 AI villagers.
@@ -24,8 +26,8 @@ import psutil
 from .system.monitor import apple_silicon_gpu
 
 PACKAGES = {
-    "tiny": {"worker": "qwen3.5:0.8b", "overseer": "qwen3.5:2b", "child": None, "vision": None,
-             "mid": None, "roster": 3, "overseer_on_cpu": False, "slots": 1},
+    "tiny": {"worker": "qwen3.5:0.8b", "overseer": "qwen3.5:0.8b", "child": None, "vision": None,
+             "mid": None, "roster": 4, "overseer_on_cpu": False, "slots": 1},
     "starter": {"worker": "qwen3.5:0.8b", "overseer": "qwen3.5:2b", "child": "qwen3.5:0.8b", "vision": None,
                 "mid": None, "roster": 4, "overseer_on_cpu": False},
     "standard": {"worker": "qwen3.5:2b", "overseer": "qwen3.5:4b", "child": "qwen3.5:0.8b", "vision": None,
@@ -137,6 +139,13 @@ class Hardware:
         self.db.set_kv("settings", "hardware_checked", True)
         r = self.report()
         s = r["spec"]
+        if r["recommended"] == "tiny" and (self.v.config.get("hardware") or {}).get("auto_package", True):
+            self.apply("tiny")          # an old laptop: small models are the only ones that run well
+            self.v.bus.publish("models", f"This is a small computer ({s['ram_gb']} GB memory, {s['cpu_cores']} "
+                               "processor cores), so everyone uses the small Qwen 3.5 0.8B model (about 1 GB, "
+                               "downloading now) and one AI request runs at a time. Change it in the Command "
+                               "Center any time.", importance=4)
+            return
         gpu = s["gpu"] or "no graphics card"
         if s.get("vram_gb"):
             gpu += f" ({s['vram_gb']} GB)"

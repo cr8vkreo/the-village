@@ -66,3 +66,20 @@ def test_gateway_slots_can_shrink_to_one():
         await g.shutdown()
         return max(running), g.stats()["max_concurrent"]
     assert asyncio.run(go()) == (1, 1)
+
+
+def test_old_laptop_gets_the_tiny_package_by_itself(cfg):
+    """First start on a small machine: everyone on qwen3.5:0.8b, one AI slot, download approved."""
+    from vault_server import hardware
+    from vault_server.vault import Vault
+    cfg["hardware"]["auto_package"] = True
+    v = Vault(cfg)
+    v.hardware.spec = lambda: {"ram_gb": 8.0, "vram_gb": None, "apple_silicon": False, "cpu_cores": 2,
+                               "gpu": None, "os": "Linux", "arch": "x86_64"}
+    v.hardware.first_start_check()
+    assert v.db.get_kv("settings", "package") == "tiny"
+    models = v.db.get_kv("settings", "models")
+    assert models["worker"] == models["overseer"] == "qwen3.5:0.8b"
+    assert v.db.get_kv("settings", "ai_slots") == 1
+    assert "qwen3.5:0.8b" in v.db.get_kv("settings", "approved_downloads")
+    assert hardware.PACKAGES["tiny"]["slots"] == 1
