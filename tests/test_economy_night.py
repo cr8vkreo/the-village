@@ -78,3 +78,32 @@ def test_roster_keeps_the_useful_ones_on_ai_and_router_steps_down(fast):
             v.resources.level = "strained"
             assert v.work.route(v.engine.characters["ada"], "conv:x")[1] == "qwen3.5:0.8b"
             assert v.work.route(v.engine.characters["ada"], "owner-chat")[1] != "qwen3.5:0.8b"
+
+
+def test_owner_rules_lanes_no_nagging_questions_and_duplicates_merged(fast):
+    with FakeOllama(delay=0.02) as fake:
+        fast["ollama"]["base_url"] = fake.url
+        with Running(fast) as srv:
+            v = srv.vault
+            calm_pc(v)
+            g = v.library.root / "Library" / "Guides from Claude"
+            g.mkdir(parents=True, exist_ok=True)
+            (g / "Owner rules.md").write_text("# Rules\n- Never ask for leads or customer lists\n- Only things we can make\n")
+            (g / "Idea lanes.md").write_text("# Lanes\n- Notion templates\n- Short ebooks\n")
+            assert v.work.owner_rules() == ["Never ask for leads or customer lists", "Only things we can make"]
+            assert v.work.pick_lane() in ("Notion templates", "Short ebooks")
+            people = [v.engine.characters["ada"]]
+            assert v.work._maybe_question({"question_for_owner": "Who pays for this audit exactly?"}, people, None) is None
+            q = v.work._maybe_question({"question_for_owner": "Should ebooks be short guides or long courses?"},
+                                       people, None)
+            assert q
+            assert v.work._maybe_question({"question_for_owner": "Should the ebooks be short guides or courses?"},
+                                          people, None) is None              # a repeat
+            a = in_loop(v, lambda: v.work.store_idea("Notion budget template", "A Notion budget template for "
+                                                     "freelancers, sold for $19.", "why", [], [], people, None))
+            b = dict(a, id="dup1", title="Notion budget template pack")
+            merged = v.work.jobs._merge_duplicates([a, b])
+            assert len(merged) == 1
+            # the AI is offline: no talks start (they could only fail)
+            v.monitor.ollama = {"reachable": False}
+            assert not v.work._idle_talk_allowed()

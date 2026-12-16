@@ -97,7 +97,10 @@ class VillageJobs:
         """What the owner has said about himself (files) and announced to the village."""
         god = getattr(self.v, "god", None)
         said = god.declarations() if god else ""
-        return ((f"Announced to the whole village: {said}\n" if said else "") + self.lib.owner_context(chars)).strip()
+        rules = self.w.owner_rules()
+        head = ("The owner's rules: " + "; ".join(rules) + "\n") if rules else ""
+        return (head + (f"Announced to the whole village: {said}\n" if said else "")
+                + self.lib.owner_context(chars)).strip()
 
     def receptionist(self) -> dict | None:
         chars = self.w.chars()
@@ -347,6 +350,26 @@ class VillageJobs:
             await asyncio.sleep(2.5)
         return cid
 
+    def _merge_duplicates(self, items: list[dict]) -> list[dict]:
+        """Near-identical ideas (same words in the title and idea) are merged before the meeting: the newest
+        version goes to the Overseer, the others are archived as duplicates. Keeps the meeting short."""
+        import re as _re
+        words = lambda q: set(_re.findall(r"[a-z]{4,}", f"{q['title']} {q['idea']}".lower()))
+        kept: list[dict] = []
+        for q in sorted(items, key=lambda q: q.get("created_at", ""), reverse=True):
+            w = words(q)
+            twin = next((k for k in kept if w and len(w & words(k)) / max(1, len(w | words(k))) > 0.45), None)
+            if twin:
+                self.db.execute("UPDATE quests SET status='turned_down', team_feedback=? WHERE id=?",
+                                (f"Merged: a duplicate of \"{twin['title']}\".", q["id"]))
+            else:
+                kept.append(q)
+        if len(kept) < len(items):
+            self.bus.publish("quest", f"{len(items) - len(kept)} near-duplicate ideas were merged before the meeting.",
+                             importance=2)
+        keep_ids = {k["id"] for k in kept}
+        return [q for q in items if q["id"] in keep_ids][-12:]   # at most 12 a night (the rest wait for tomorrow)
+
     async def meeting(self, day: int, force: bool = False) -> dict | None:
         self.db.set_kv("settings", "last_meeting_day", day)
         chars = self.w.chars()
@@ -354,6 +377,7 @@ class VillageJobs:
         collector = next((c for c in chars.values() if c["role"] == "supervisor"), None)
         items = [self.w.get_quest(r["id"]) for r in self.db.all(
             "SELECT id FROM quests WHERE status='collected' ORDER BY created_at")]
+        items = self._merge_duplicates(items)
         room = "comms"
         npcs = self.w.npcs()
         attendees = [c for cid, c in chars.items() if not c["is_overseer"] and c.get("role") != "child"

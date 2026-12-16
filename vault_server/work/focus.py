@@ -57,12 +57,13 @@ DEFAULT_IGNORE = (
     "all of that. Our job is to make the actual thing.")
 
 ONLINE_BRIEF = (
-    "Only digital and online ways to make money. For each idea tell me: what it is, who pays for it, how I "
-    "could start this week with little or no money, roughly what it could earn, and how much of my time it "
-    "takes. I'd rather have a few well-thought-out ideas than many vague ones.")
+    "Ideas only. Things the village can create itself (guides, courses, templates, prompt kits, AI assistant "
+    "kits, software tools, services we deliver ourselves). For each idea: exactly what it is, who it's for, a "
+    "price, why it's different, and the first thing we'd make. High-value offers; a few well-thought-out ideas "
+    "beat many vague ones. Never ask the owner for leads, customers or data: estimate it yourselves.")
 ONLINE_IGNORE = (
-    "Payments, accounts, legal or tax setup, and whether we have the software yet. Assume I can sort those "
-    "out. Focus on whether the idea is good.")
+    "Payments, accounts, legal or tax setup, finding customers, and whether we have the software yet. Assume "
+    "the owner sorts those out. No scraping and no fear-based products.")
 PRESET_IDS["online_ideas"].update({"brief": ONLINE_BRIEF, "ignore": ONLINE_IGNORE})
 
 _MONEY = PRESET_IDS["money"]

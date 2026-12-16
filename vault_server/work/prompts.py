@@ -96,14 +96,15 @@ def experts_style(f: dict, me: dict, other_names: str, transcript: list, turns_l
              f"Answer {other_names}'s question first: say plainly what you are expert at (your role and skills), "
              "then react to their angle and ask a follow-up question." if second else
              "Keep it a real conversation: answer what you were just asked, then add something from YOUR "
-             "expertise (a twist, a risk, who would pay, how to get the first customers, what it costs to start) "
+             "expertise (a twist, how to make it better, what it should be priced at, what makes it stand out) "
              "and ask ONE follow-up question that digs deeper. Combine your two skill sets.")
     wrap = (f" Only {turns_left} lines left: start pulling it together into the single best idea for {boss}."
             if 0 < turns_left <= 2 else "")
     return (f"You are two experts swapping ideas, with no task assigned, about: {topic}. Only digital and online "
             f"ways of making money count (no shops, stock or anything physical). You are NOT going to carry any "
-            f"of it out: you are collecting good ideas for {boss}, so describe what it is, who pays for it, how "
-            f"{boss} could start, and roughly what it could earn. "
+            f"of it out: you are collecting good ideas for {boss}, so describe exactly what the product is, who would "
+            f"buy it (a type of buyer, never a list of names), a price, and roughly what it could earn. Never ask "
+            f"{boss} who the customers are or for leads, data or lists: estimate it yourselves. "
             + (f"What {boss} is looking for: {_t(f, f['brief'])} " if f.get("brief") else "")
             + (f"Don't get stuck on (that's for {boss} to handle later): {_t(f, f['ignore'])} "
                if f.get("ignore") else "")
@@ -398,7 +399,8 @@ TRIP_RESULT_SCHEMA = {
         "findings": {"type": "string", "description": "2-3 sentences: what you learned from the files you read."},
         "ideas": {"type": "array", "maxItems": 2, "items": {"type": "object", "properties": {
             "title": {"type": "string"},
-            "idea": {"type": "string", "description": "2-4 sentences: what it is, who pays, how to start."},
+            "idea": {"type": "string", "description": "2-4 sentences: exactly what it is, who would buy it, the "
+                                                      "price, how the village could make it."},
             "why": {"type": "string", "description": "Why it could work, pointing at what you read."},
             "source": {"type": "string", "description": "Which file(s) it came from."},
             "doable_now": {"type": "boolean", "description": "True if the village could make a first version "

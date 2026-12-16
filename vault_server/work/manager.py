@@ -921,6 +921,9 @@ class WorkManager:
             return False
         if self.god and self.god.leisure_boost() >= 4:
             return False      # festival: no idle AI talk, the PC rests too
+        if (getattr(self.v, "monitor", None) and self.v.monitor.ollama.get("reachable") is False
+                and not getattr(self.v, "cloud_only", False)):
+            return False      # the AI isn't running: don't start talks that can only fail
         focus = self.focus()
         if self.idle_talks() >= int(focus.get("talks_at_once", 1)):
             return False
@@ -1075,6 +1078,37 @@ class WorkManager:
         if self.god and about in ("god", "tree", "fruit"):
             self.god.save_opinion(c["id"], about, line, str(ans.get("appreciate", "")), str(ans.get("complain", "")))
 
+    # ------------------------------------------------------------------ the owner's standing rules and idea lanes
+    def _guide_bullets(self, name: str) -> list[str]:
+        """Bullet lines ("- ...") of a guide in Library/Guides from Claude: the owner can edit these files."""
+        lib = getattr(self.v, "library", None)
+        if not lib:
+            return []
+        from pathlib import Path
+        p = Path(lib.root) / "Library" / "Guides from Claude" / name
+        try:
+            text = p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return []
+        return [ln.strip()[2:].strip() for ln in text.splitlines() if ln.strip().startswith("- ")
+                and len(ln.strip()) > 6]
+
+    def owner_rules(self) -> list[str]:
+        rules = [str(r) for r in (self.db.get_kv("settings", "owner_rules", []) or []) if str(r).strip()]
+        return (rules + self._guide_bullets("Owner rules.md"))[:15]
+
+    def pick_lane(self) -> str | None:
+        """A different angle for each talk (the owner can edit the list), so ideas don't all look alike."""
+        lanes = [str(x) for x in (self.db.get_kv("settings", "idea_lanes", []) or []) if str(x).strip()]
+        lanes += self._guide_bullets("Idea lanes.md")
+        if not lanes:
+            return None
+        used = self.db.get_kv("world_state", "lanes_used", []) or []
+        fresh = [x for x in lanes if x not in used[-max(1, len(lanes) - 2):]] or lanes
+        lane = self.rng.choice(fresh)
+        self.db.set_kv("world_state", "lanes_used", (used + [lane])[-30:])
+        return lane
+
     async def react_to_announcement(self, text: str) -> None:
         """Everyone stops to listen; two or three villagers say what they make of it (small model, low priority)."""
         boss = focus_mod.owner(self.focus())
@@ -1162,12 +1196,26 @@ class WorkManager:
         experts = focus.get("style") == "experts"
         topic = focus_mod.text(focus, focus["topic"])
         past = self._quest_digest()
+        # what The GOD said and the guides matter most; old ideas are NOT fed back in (they made the village
+        # talk about the same theme for days)
         mems = self.memory.search(f"{topic} {a['role']} {b['role']} {a.get('specialty','')} "
-                                  f"{b.get('specialty','')}", kinds=("idea", "owner_feedback", "conversation"),
+                                  f"{b.get('specialty','')}", kinds=("owner_feedback",),
                                   character_id=a["id"], limit=5 if experts else 4)
         context = P.idea_context(a, b, self.ABILITIES, past, Memory.as_text(mems, 300),
                                  answers=self.owner_answers_digest(), owner=focus_mod.owner(focus),
                                  talk_only=experts)
+        rules = self.owner_rules()
+        if rules:
+            context = (f"{focus_mod.owner(focus)}'S RULES (always follow these):\n"
+                       + "\n".join(f"- {r}" for r in rules) + "\n\n" + context)
+        lane = self.pick_lane()
+        if lane:
+            context += (f"\nToday's angle for this talk: {lane}. Come up with something in this area that fits "
+                        "the rules above.\n")
+        recent = [r["title"] for r in self.db.all("SELECT title FROM quests ORDER BY created_at DESC LIMIT 15")]
+        if recent:
+            context += ("Already covered recently (do NOT propose these again or anything close to them; find a "
+                        "clearly different idea): " + "; ".join(recent) + "\n")
         length = int(focus.get("talk_length", 6))
         lib = getattr(self.v, "library", None)
         about = lib.owner_context(900) if lib else ""
@@ -1206,7 +1254,10 @@ class WorkManager:
             self.release(b["id"], key)
 
     # ------------------------------------------------------------------ questions for the owner
-    MAX_OPEN_QUESTIONS = 6
+    MAX_OPEN_QUESTIONS = 3
+    BANNED_QUESTION_WORDS = ("who pays", "who would pay", "who actually pays", "paying customer", "first customer",
+                             "lead", "email list", "list of", "who exactly", "which of these", "do you have any",
+                             "access to", "records", "data do you", "build it now", "build a first version")
 
     def owner_answers_digest(self, limit: int = 8) -> str:
         rows = self.db.all("SELECT question, answer FROM owner_questions WHERE status='answered' "
@@ -1220,12 +1271,14 @@ class WorkManager:
             return None
         if self.db.one("SELECT COUNT(*) n FROM owner_questions WHERE status='open'")["n"] >= self.MAX_OPEN_QUESTIONS:
             return None      # don't flood the owner: wait until some are answered
+        low = q.lower()
+        if any(w in low for w in self.BANNED_QUESTION_WORDS):
+            return None      # the owner said many times: don't ask him for customers, leads, lists or data
         words = set(_words(q))
-        for r in self.db.all("SELECT question FROM owner_questions WHERE status != 'dismissed' "
-                             "ORDER BY created_at DESC LIMIT 60"):
+        for r in self.db.all("SELECT question FROM owner_questions ORDER BY created_at DESC LIMIT 80"):
             other = set(_words(r["question"]))
-            if words and other and len(words & other) / len(words | other) > 0.5:
-                return None   # already asked (or answered)
+            if words and other and len(words & other) / len(words | other) > 0.35:
+                return None   # already asked (answered or dismissed: either way, don't ask again)
         qid = "oq" + uuid.uuid4().hex[:8]
         self.db.execute("INSERT INTO owner_questions(id, asked_by, question, why, conversation_id, status, created_at)"
                         " VALUES (?,?,?,?,?,?,?)",

@@ -76,8 +76,10 @@ class NightShift:
         if chosen:
             return chosen
         caps = self.w._caps
-        for m in [self.v.models().get("worker"), self.v.models().get("overseer")] + sorted(self.w._installed):
-            if m and "vision" in caps.get(m, []):
+        # best eyes first: at night the graphics card is free for a mid-size model
+        preferred = ["gemma4:e4b", "gemma4:e2b", "qwen3.5:9b", "gemma4:12b-it-qat", "qwen3.5:4b", "qwen3.5:2b"]
+        for m in preferred + [self.v.models().get("worker"), self.v.models().get("overseer")] + sorted(self.w._installed):
+            if m and m in self.w._installed and "vision" in caps.get(m, []):
                 return m
         return None
 
