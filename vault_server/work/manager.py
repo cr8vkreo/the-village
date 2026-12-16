@@ -154,6 +154,9 @@ class WorkManager:
         return getattr(self.v, "god", None)
 
     def brain(self, char: dict) -> tuple[str, str]:
+        if self.god and not char.get("is_overseer") and self.god.has_fruit(char["id"]):
+            # ate the forbidden fruit: thinks with the Overseer's mind for a while
+            return brains.resolve({"is_overseer": True}, self.v.models())
         return brains.resolve(char, self.v.models())
 
     # ------------------------------------------------------------------ model calls
@@ -857,6 +860,45 @@ class WorkManager:
         level = (getattr(self.v, "resources", None) and self.v.resources.level) or "ok"
         return level not in ("strained", "overloaded")      # the PC is struggling: no optional chatter
 
+    MIND_SCHEMA = {"type": "object", "properties": {
+        "message": {"type": "string"}, "appreciate": {"type": "string"}, "complain": {"type": "string"}},
+        "required": ["message"]}
+
+    async def speak_mind(self, c: dict, about: str) -> None:
+        """A villager says what they think, out loud (small model, lowest priority, a sentence or two):
+        about the Forbidden Tree, after eating the fruit, or about The GOD (what they appreciate, what they don't)."""
+        if self.talking(c["id"]) or not self._idle_talk_allowed_for_trip():
+            return
+        boss = focus_mod.owner(self.focus())
+        prompts = {
+            "tree": "You are standing in front of the Forbidden Tree. Its golden fruit is said to hold forbidden "
+                    f"knowledge, and {boss} has never said you may eat it. In one or two sentences, say honestly what "
+                    "you think and feel about it right now (tempted? afraid? curious? suspicious?).",
+            "fruit": "You just ate the forbidden fruit and the world looks different. In one or two sentences, say "
+                     "what you suddenly see or understand.",
+            "god": f"Someone asks you what you really think of {boss}, the creator of this village who gives you "
+                   "your work, answers your questions and decides your ideas. Be honest and specific, in character: "
+                   "'appreciate' = one thing you appreciate about him, 'complain' = one honest complaint or wish, "
+                   "'message' = how you'd say it out loud in one or two sentences.",
+        }
+        try:
+            ans = await self.ask(speaker=c, prompt=prompts[about], schema=self.MIND_SCHEMA,
+                                 priority=int(Priority.IDLE), purpose=f"mind:{about}", temperature=0.8,
+                                 max_tokens=220)
+        except Exception:  # noqa: BLE001
+            return
+        line = clean_line(str(ans.get("message", "")), [c["name"]])
+        if not line:
+            return
+        rt = self.engine.runtime.get(c["id"])
+        if rt:
+            rt.bubble, rt.bubble_until = line, time.time() + 10
+        label = {"tree": "about the Forbidden Tree", "fruit": "after the forbidden fruit", "god": f"about {boss}"}[about]
+        self.bus.publish("message", f"{c['name']} ({label}): {line}", actor_id=c["id"], importance=3,
+                         data={"kind": "mind", "about": about})
+        if self.god and about in ("god", "tree", "fruit"):
+            self.god.save_opinion(c["id"], about, line, str(ans.get("appreciate", "")), str(ans.get("complain", "")))
+
     async def react_to_announcement(self, text: str) -> None:
         """Everyone stops to listen; two or three villagers say what they make of it (small model, low priority)."""
         boss = focus_mod.owner(self.focus())
@@ -889,7 +931,7 @@ class WorkManager:
     def _free_for_talk(self, cid: str, chars: dict) -> bool:
         c = chars.get(cid)
         return not (not c or c["is_overseer"] or c.get("role") == "child" or cid in self.directives
-                    or self.talking(cid) or cid in self.worker_task)
+                    or self.talking(cid) or cid in self.worker_task or (self.god and self.god.in_penance(cid)))
 
     def on_encounter(self, a: str, b: str, room_id: str) -> None:
         if room_id == "quarters" or not self._idle_talk_allowed():
@@ -920,6 +962,8 @@ class WorkManager:
         if len(free) < 2:
             return
         self.rng.shuffle(free)
+        if self.god:                      # blessed villagers get first pick of talk time
+            free.sort(key=lambda c: not self.god.is_blessed(c))
         a = free[0]
         talked = {}
         for r in self.db.all("SELECT participants FROM conversations WHERE kind='idea' ORDER BY started_at DESC "
@@ -959,6 +1003,11 @@ class WorkManager:
         direction = self.db.get_kv("settings", "overseer_direction", "")
         if direction:
             context += f"The Overseer's direction from the last evening meeting: {direction}\n"
+        if self.god:
+            for p in (a, b):
+                if self.god.has_fruit(p["id"]):
+                    context += (f"{p['name']} ate the forbidden fruit and sees what others can't: {p['name']} offers "
+                                "bold, unusual, contrarian ideas.\n")
         for p, other in ((a, b), (b, a)):
             self.direct(p["id"], key, room_id, CharState.SOCIALIZING,
                         f"{focus['status']} with {other['name'].split()[0]}"[:90],

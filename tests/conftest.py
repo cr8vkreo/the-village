@@ -19,7 +19,8 @@ from vault_server.world.layout import Layout  # noqa: E402
 def cfg(tmp_path):
     return load_config(path=tmp_path / "none.toml", overrides={
         "database": {"path": str(tmp_path / "vault.db"), "backup_dir": str(tmp_path / "backups")},
-        "simulation": {"seed": 1234, "minutes_per_real_second": 1.0, "save_every_ticks": 5},
+        "simulation": {"seed": 1234, "minutes_per_real_second": 1.0, "save_every_ticks": 5,
+                       "time_mode": "fast"},
         "ollama": {"base_url": "http://127.0.0.1:1", "timeout_seconds": 5},
         "cloud": {"secrets_path": str(tmp_path / "secrets.json")},
         "files": {"root": str(tmp_path / "Village Files")},

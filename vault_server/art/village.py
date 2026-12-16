@@ -37,17 +37,47 @@ def noise(x: float, y: float, scale: float, seed: int = 0) -> float:
 
 
 # ------------------------------------------------------------------ ground
+GRASS_TILE = 720            # the grass repeats every 720 px (a multiple of both noise scales and the tile size)
+_grass_cache: dict = {}
+
+
+def _wrap_noise(x: int, y: int, scale: int, seed: int) -> float:
+    """Value noise whose lattice wraps every GRASS_TILE pixels, so grass tiles join without seams."""
+    n = GRASS_TILE // scale
+    xs, ys = x / scale, y / scale
+    x0, y0 = math.floor(xs), math.floor(ys)
+    fx, fy = xs - x0, ys - y0
+    fx, fy = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
+    a, b = R.at(x0 % n, y0 % n, seed), R.at((x0 + 1) % n, y0 % n, seed)
+    c, d = R.at(x0 % n, (y0 + 1) % n, seed), R.at((x0 + 1) % n, (y0 + 1) % n, seed)
+    return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy
+
+
+def _grass_tile() -> list:
+    """Drawn once per run (about 2 seconds), then reused for every map: grass never changes."""
+    if "tile" not in _grass_cache:
+        N = GRASS_TILE
+        cv = Canvas(N, N)
+        for y in range(N):
+            for x in range(N):
+                n = _wrap_noise(x, y, 18, 0) * 0.7 + _wrap_noise(x, y, 5, 1) * 0.3
+                col = GRASS[2] if n < 0.38 else (GRASS[0] if n < 0.6 else GRASS[1])
+                r = R.at(x, y, 7)
+                if r < 0.025:
+                    col = GRASS[3]
+                elif r < 0.04:
+                    col = shade(col, -0.07)
+                cv.px[y * N + x] = col
+        _grass_cache["tile"] = cv.px
+    return _grass_cache["tile"]
+
+
 def grass(cv: Canvas, x0: int, y0: int, x1: int, y1: int) -> None:
+    tile, N = _grass_tile(), GRASS_TILE
     for y in range(y0, y1):
-        for x in range(x0, x1):
-            n = noise(x, y, 18) * 0.7 + noise(x, y, 5, 1) * 0.3
-            col = GRASS[2] if n < 0.38 else (GRASS[0] if n < 0.6 else GRASS[1])
-            r = R.at(x, y, 7)
-            if r < 0.025:
-                col = GRASS[3]
-            elif r < 0.04:
-                col = shade(col, -0.07)
-            cv.px[y * cv.w + x] = col
+        row = tile[(y % N) * N:(y % N) * N + N]
+        line = (row * ((x1 // N) + 2))[x0 % N:x0 % N + (x1 - x0)]
+        cv.px[y * cv.w + x0:y * cv.w + x1] = line
     # tufts and tiny flowers
     for ty in range(y0 // T, (y1 + T - 1) // T):
         for tx in range(x0 // T, (x1 + T - 1) // T):
@@ -421,6 +451,32 @@ def soil(cv: Canvas, tx: int, ty: int) -> None:
 
 
 # ------------------------------------------------------------------ the whole map
+def forbidden_tree(cv: Canvas, cx: int, cy: int) -> None:
+    """The Forbidden Tree: dark twisted trunk, deep violet canopy, glowing golden fruit and a ring of stones."""
+    for i in range(10):                                   # a ring of pale stones around it
+        a = i * 6.283 / 10
+        rock(cv, int(cx + math.cos(a) * 26), int(cy + 20 + math.sin(a) * 11))
+    cv.disc(cx + 2, cy + 22, 16, (0, 0, 0, 60))           # shadow
+    trunk, trunk_d = hexc("4a3040"), hexc("2c1b26")
+    cv.rect(cx - 4, cy + 2, cx + 3, cy + 22, trunk)
+    cv.vline(cx - 4, cy + 2, cy + 22, trunk_d)
+    for dx, dy in ((-7, 20), (6, 21), (-9, 22), (9, 22)):  # roots
+        cv.disc(cx + dx, cy + dy, 2, trunk_d)
+    leaf, leaf_d, leaf_l = hexc("5b3a8a"), hexc("3a2460"), hexc("7d55b5")
+    cv.disc(cx, cy - 6, 20, OUT)
+    cv.disc(cx, cy - 7, 19, leaf_d)
+    cv.disc(cx - 5, cy - 11, 14, leaf)
+    cv.disc(cx + 7, cy - 9, 11, leaf)
+    cv.disc(cx - 7, cy - 15, 6, leaf_l)
+    for i in range(9):                                    # the fruit
+        a = R.at(cx, cy, 40 + i) * 6.283
+        r = 6 + R.at(cx, cy, 60 + i) * 11
+        fx, fy = cx + math.cos(a) * r, cy - 7 + math.sin(a) * r * 0.8
+        cv.disc(fx, fy, 2.6, hexc("8a2a10"))
+        cv.disc(fx, fy, 2.0, hexc("ffb43a"))
+        cv.set(int(fx) - 1, int(fy) - 1, hexc("fff2b0"))
+
+
 def stake(cv: Canvas, x: int, y: int) -> None:
     cv.rect(x, y - 5, x + 1, y, WOOD_D)
     cv.set(x, y - 6, hexc("f3e3b8"))
@@ -540,6 +596,9 @@ def render(layout: dict) -> Canvas:
         for sx, sy in ((lot["x"], lot["y"] + 1), (lot["x"] + lot["w"] - 1, lot["y"] + 1),
                        (lot["x"], lot["y"] + lot["h"]), (lot["x"] + lot["w"] - 1, lot["y"] + lot["h"])):
             stake(cv, sx * T + 7, sy * T)
+    ft = layout.get("forbidden_tree")
+    if ft:
+        forbidden_tree(cv, ft["x"] * T + 8, ft["y"] * T + 2)
     # props per place (drawn before buildings so roofs overlap them)
     P = lambda lid: locs[lid]
     if "garden" in locs:

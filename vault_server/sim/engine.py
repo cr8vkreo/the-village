@@ -27,6 +27,7 @@ from ..events import EventBus
 from ..world.layout import Layout, step_along
 from .activities import VillageLife
 from .clock import VaultClock
+from .sky import Sky, real_clock_target
 from .routine import Intent, routine_intent
 from .states import CharState
 
@@ -82,6 +83,9 @@ class SimulationEngine:
         seed = self.cfg.get("seed")
         self.rng = random.Random(seed)
         self.clock = VaultClock(db.get_kv("world_state", "clock_minutes", 7 * 60.0))
+        self.sky = Sky(db)
+        self._mode_checked = 0.0
+        self._mode = "fast"
         self.paused: bool = db.get_kv("world_state", "paused", False)
         self.characters: dict[str, dict] = {}
         self.runtime: dict[str, Runtime] = {}
@@ -92,6 +96,7 @@ class SimulationEngine:
         self._running = False
         self.room_names = {r.id: r.name for r in layout.rooms.values()}
         self.life = VillageLife(db, layout, bus, random.Random(seed))
+        self.life.sky = self.sky
         self.life.enabled = bool(self.cfg.get("village_life", True))
 
     # ---------------- loading & persistence ----------------
@@ -172,9 +177,21 @@ class SimulationEngine:
         start = time.perf_counter()
         dt = max(0.0, min(dt, MAX_TICK_DT))
         if not self.paused:
-            minutes_per_sec = float(self.cfg["minutes_per_real_second"])
-            self.clock.advance(dt, minutes_per_sec)
-            vault_dt = dt * minutes_per_sec
+            if time.monotonic() - self._mode_checked > 5:       # the owner may switch in the game
+                self._mode_checked = time.monotonic()
+                self._mode = self.db.get_kv("settings", "time_mode", None) or self.cfg.get("time_mode", "real")
+            if self._mode == "real":
+                before = self.clock.minutes
+                self.clock.minutes = real_clock_target(before)
+                vault_dt = self.clock.minutes - before
+            else:
+                minutes_per_sec = float(self.cfg["minutes_per_real_second"])
+                self.clock.advance(dt, minutes_per_sec)
+                vault_dt = dt * minutes_per_sec
+            self.life.real_time = self._mode == "real"
+            changed = self.sky.update(self.clock.minutes)
+            if changed:
+                self.bus.publish("weather", f"The weather turned: {changed['kind']}.", importance=1)
             self.life.finish_due(self.characters, self.clock.minutes)   # before anyone picks a new activity
             arrivals: list[str] = []
             for cid, rt in self.runtime.items():
@@ -351,6 +368,7 @@ class SimulationEngine:
     def snapshot(self) -> dict:
         return {
             "clock": self.clock.to_dict(), "paused": self.paused,
+            "sky": self.sky.describe(self.clock.minutes),
             "characters": [rt.public() for rt in self.runtime.values()],
             "village": self.life.stats(),
             "occupancy": self.occupancy(),

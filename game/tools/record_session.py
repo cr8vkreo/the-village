@@ -23,7 +23,7 @@ SECONDS = float(sys.argv[1]) if len(sys.argv) > 1 else 90
 tmp = Path(tempfile.mkdtemp())
 cfg = load_config(path=tmp / "none.toml", overrides={
     "database": {"path": str(tmp / "v.db"), "backup_dir": str(tmp / "b")},
-    "simulation": {"seed": 99, "minutes_per_real_second": 3.0, "tick_seconds": 0.5},
+    "simulation": {"seed": 99, "time_mode": "fast", "minutes_per_real_second": 3.0, "tick_seconds": 0.5},
 })
 msgs = []
 with FakeOllama(delay=0.8) as fake:

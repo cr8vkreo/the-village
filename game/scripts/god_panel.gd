@@ -13,6 +13,9 @@ var stats: RichTextLabel
 var decisions: VBoxContainer
 var buildings: VBoxContainer
 var history: VBoxContainer
+var honors: VBoxContainer
+var voices: VBoxContainer
+var time_btn: CheckButton
 signal changed(info: Dictionary)
 
 
@@ -88,6 +91,21 @@ func _ready() -> void:
 	buildings = VBoxContainer.new()
 	body.add_child(buildings)
 
+	body.add_child(_title("Most helpful"))
+	body.add_child(_hint("Ideas that reached you, ideas you approved, finished work and your blessings. Click a villager on the map to Bless or Rebuke them."))
+	honors = VBoxContainer.new()
+	body.add_child(honors)
+	body.add_child(_title("What they say about you"))
+	body.add_child(_hint("Now and then villagers share what they appreciate about you and what they'd change, and what they think of the Forbidden Tree."))
+	voices = VBoxContainer.new()
+	body.add_child(voices)
+	time_btn = CheckButton.new()
+	time_btn.text = "Village time follows my real clock (off: a village day lasts 24 minutes)"
+	time_btn.toggled.connect(func(on: bool):
+		VaultAPI.request_json(HTTPClient.METHOD_PUT, "/api/time_mode", func(_c, _d): pass,
+			JSON.stringify({"mode": "real" if on else "fast"})))
+	body.add_child(time_btn)
+
 	body.add_child(_title("Recent announcements"))
 	history = VBoxContainer.new()
 	body.add_child(history)
@@ -156,6 +174,34 @@ func _show(d: Dictionary) -> void:
 		l.text = "%s %s: %s" % ["✓" if st == "done" else "•", str(b.get("name", "")), txt]
 		l.add_theme_color_override("font_color", Color(GOOD) if st == "done" else Color.WHITE)
 		buildings.add_child(l)
+	for c in honors.get_children():
+		c.queue_free()
+	var rank := 0
+	for h in d.get("honors", []).slice(0, 6):
+		rank += 1
+		var l := Label.new()
+		var mark: String = {"blessed": " ✦", "penance": " (penance)", "forbidden": " ◉ forbidden knowledge"}.get(str(h.get("badge", "")), "")
+		l.text = "%d. %s: %d ideas, %d approved, %d done%s" % [rank, str(h.get("name", "")), int(h.get("ideas", 0)),
+			int(h.get("approved", 0)), int(h.get("done", 0)), mark]
+		if rank == 1:
+			l.add_theme_color_override("font_color", Color(AMBER))
+		honors.add_child(l)
+	for c in voices.get_children():
+		c.queue_free()
+	if d.get("opinions", []).is_empty():
+		voices.add_child(_hint("Nobody has spoken up yet."))
+	for o in d.get("opinions", []).slice(0, 8):
+		var about: String = {"god": "about you", "tree": "about the Forbidden Tree", "fruit": "after the forbidden fruit"}.get(str(o.get("kind")), "")
+		var t := "%s (%s): “%s”" % [str(o.get("name", "")), about, str(o.get("text", ""))]
+		if str(o.get("appreciate", "")) != "":
+			t += "\n   + appreciates: " + str(o.get("appreciate"))
+		if str(o.get("complain", "")) != "":
+			t += "\n   − wishes: " + str(o.get("complain"))
+		var l := Label.new()
+		l.text = t
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		voices.add_child(l)
+	time_btn.set_pressed_no_signal(str(d.get("sky", {}).get("time_mode", "real")) == "real")
 	for c in history.get_children():
 		c.queue_free()
 	for a in d.get("announcements", []).slice(0, 5):

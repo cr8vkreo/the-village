@@ -73,6 +73,31 @@ func setup(p: Dictionary, map_: Node2D) -> void:
 	update_profile(p)
 
 
+var _badge := ""
+var _base_name := ""
+var _base_color := Color.WHITE
+
+
+## The GOD's judgement shows on the name: ✦ blessed (gold), … doing penance (grey), ◉ ate the forbidden fruit (violet)
+func set_badge(b: String) -> void:
+	_badge = b
+	if _base_name == "":
+		return
+	match b:
+		"blessed":
+			name_label.text = "✦ " + _base_name
+			name_label.add_theme_color_override("font_color", Color("#ffe27a"))
+		"penance":
+			name_label.text = _base_name + " …"
+			name_label.add_theme_color_override("font_color", Color("#9a9a9a"))
+		"forbidden":
+			name_label.text = "◉ " + _base_name
+			name_label.add_theme_color_override("font_color", Color("#c9a0ff"))
+		_:
+			name_label.text = _base_name
+			name_label.add_theme_color_override("font_color", _base_color)
+
+
 func update_profile(p: Dictionary) -> void:
 	profile = p
 	var role := str(p.get("role", ""))
@@ -89,6 +114,9 @@ func update_profile(p: Dictionary) -> void:
 	var kid := role == "child"
 	sprite.scale = Vector2.ONE * (0.7 if kid else 1.0)
 	name_label.position = Vector2(-50, -28 if kid else -36)
+	_base_name = name_label.text
+	_base_color = Color("#ffd35a") if boss else Color("#ffffff")
+	set_badge(_badge)
 	var key := JSON.stringify(p.get("appearance", {}))
 	if key != _sheet_key:
 		_sheet_key = key
@@ -133,7 +161,7 @@ func activity_icon() -> String:
 		return ""
 	if st == "waiting_for_model":
 		return "icon_wait"
-	for pair in [["exploring", "icon_explore"], ["building the", "icon_build"], ["festival", "icon_party"],
+	for pair in [["forbidden tree", "icon_wait"], ["exploring", "icon_explore"], ["building the", "icon_build"], ["festival", "icon_party"],
 			["playing", "icon_play"], ["chasing", "icon_play"], ["sandcastle", "icon_play"], ["climbing", "icon_play"],
 			["stories", "icon_book"]]:
 		if act.contains(pair[0]):

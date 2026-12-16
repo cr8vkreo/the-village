@@ -69,7 +69,7 @@ def create_app(vault: Vault | None = None, *, start_background: bool = True) -> 
         v = V(request)
         snap = v.engine.snapshot()
         return JSONResponse({
-            "clock": snap["clock"], "paused": snap["paused"], "occupancy": snap["occupancy"],
+            "clock": snap["clock"], "paused": snap["paused"], "occupancy": snap["occupancy"], "sky": snap["sky"],
             "runtime": snap["characters"],
             "layout": v.layout.to_dict(),
             "world": v.engine.life.objects(),
@@ -388,7 +388,30 @@ def create_app(vault: Vault | None = None, *, start_background: bool = True) -> 
     async def god_info(request):
         v = V(request)
         return JSONResponse({**v.god.summary(), "decisions": v.god.list_events(12),
-                             "announcements": v.god.list_announcements(10)})
+                             "announcements": v.god.list_announcements(10), "honors": v.god.honors(),
+                             "opinions": v.god.opinions(), "sky": v.engine.sky.describe(v.engine.clock.minutes)})
+
+    async def god_judge(request):
+        v = V(request)
+        data = await body(request) or {}
+        act = request.path_params["act"]
+        try:
+            fn = {"bless": v.god.bless, "rebuke": v.god.rebuke}[act]
+            return JSONResponse(fn(request.path_params["cid"], str(data.get("reason", ""))))
+        except KeyError:
+            return err("No such villager", 404)
+        except ValueError as e:
+            return err(str(e), 409)
+
+    async def time_mode(request):
+        v = V(request)
+        data = await body(request) or {}
+        try:
+            mode = v.engine.sky.set_time_mode(str(data.get("mode", "")))
+        except ValueError as e:
+            return err(str(e))
+        v.engine._mode_checked = 0
+        return JSONResponse({"time_mode": mode})
 
     async def god_decide(request):
         v = V(request)
@@ -515,6 +538,8 @@ def create_app(vault: Vault | None = None, *, start_background: bool = True) -> 
         Route("/api/god", god_info, methods=["GET"]),
         Route("/api/god/decide/{eid}", god_decide, methods=["POST"]),
         Route("/api/announce", announce, methods=["POST"]),
+        Route("/api/god/{act}/{cid}", god_judge, methods=["POST"]),
+        Route("/api/time_mode", time_mode, methods=["PUT"]),
         Route("/api/files", files_info, methods=["GET"]),
         Route("/api/files/scan", files_scan, methods=["POST"]),
         Route("/api/files/doc/{did}", files_doc, methods=["GET"]),

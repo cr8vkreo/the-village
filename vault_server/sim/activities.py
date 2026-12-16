@@ -63,6 +63,7 @@ ACTIVITIES = {a.id: a for a in [
     Activity("build", "@site", 45, "Building"),
     Activity("work_at_building", "@building", 45, "Working at"),
     Activity("festival", "comms", 40, "Dancing at the festival"),
+    Activity("gaze_tree", "forbidden_tree", 20, "Staring at the Forbidden Tree"),
     # children (no AI: just play)
     Activity("play_tag", "comms", 20, "Playing tag"),
     Activity("butterflies", "@outdoors", 20, "Chasing butterflies"),
@@ -85,7 +86,8 @@ WEIGHTS = {
     "free": {"plant_tree": 2, "water_trees": 1, "plant_crops": 2, "tend_garden": 1, "harvest": 2, "cook": 2,
              "fish": 2, "flowers": 2, "read": 1, "money_ideas": 2, "plant_wild_tree": 2, "wild_flowers": 2,
              "stroll": 3, "pick_berries": 2, "gather_wood": 1, "watch_clouds": 1, "sit_by_pond": 1,
-             "feed_birds": 1, "coffee": 1, "visit_cottages": 1, "stretch": 1, "fix_fence": 1, "tinker": 1},
+             "feed_birds": 1, "coffee": 1, "visit_cottages": 1, "stretch": 1, "fix_fence": 1, "tinker": 1,
+             "gaze_tree": 1},
 }
 MAX_WILD = {"tree": 16, "flowers": 22}     # the village fills up slowly, not into a jungle
 WEIGHTS["social"] = WEIGHTS["free"]
@@ -101,6 +103,8 @@ class VillageLife:
         self.enabled = True
         self.idle_label = ""                     # set from the owner's Village focus
         self.god = None                          # the God game (buildings, wood, mood), when running
+        self.sky = None                          # time and weather
+        self.real_time = False                   # village clock = real clock: shorter activities
         self._growth_checked = 0.0
 
     # ---------- world objects ----------
@@ -213,8 +217,12 @@ class VillageLife:
 
     def _choose(self, char: dict, base: Intent, minutes_now: float) -> dict:
         weights = dict(WEIGHTS.get(base.kind, WEIGHTS["free"]))
+        wet = self.sky and self.sky.weather().get("kind") in ("rain", "storm", "snow")
         if char.get("role") == "child":
             weights = dict(CHILD_WEIGHTS)
+        elif self.god and self.god.in_penance(char["id"]):
+            from .godgame import PENANCE_CHORES
+            weights = dict(PENANCE_CHORES)                  # rebuked: chores only, for a few hours
         elif self.god:
             boost = self.god.leisure_boost()
             if boost >= 4:                                  # festival: everyone to the square
@@ -226,6 +234,10 @@ class VillageLife:
                 weights["work_at_building"] = 2
                 if self.god.wood_needed():
                     weights["gather_wood"] = weights.get("gather_wood", 0) + 4
+        if wet:                                             # bad weather: most people stay in
+            for k in list(weights):
+                outdoors = ACTIVITIES[k].room in ("@outdoors", "@edge", "@site", "garden", "orchard", "pond", "comms")
+                weights[k] *= 0.2 if outdoors else 2.0
         previous = (self.current.get(char["id"]) or {}).get("activity")
         if previous in weights:
             weights[previous] *= 0.3          # vary it a little
@@ -275,7 +287,8 @@ class VillageLife:
         cur = self.current.get(cid)
         if cur and cur["started"] is None:
             cur["started"] = minutes_now
-            cur["ends_at"] = minutes_now + ACTIVITIES[cur["activity"]].minutes * self.rng.uniform(0.8, 1.2)
+            scale = 0.5 if self.real_time else 1.0      # in real time, 45 village minutes would feel like forever
+            cur["ends_at"] = minutes_now + ACTIVITIES[cur["activity"]].minutes * scale * self.rng.uniform(0.8, 1.2)
 
     def finish_due(self, characters: dict, minutes_now: float) -> list[str]:
         """Apply finished activities to the village. Returns ids whose activity finished."""
@@ -348,6 +361,8 @@ class VillageLife:
             changed, text = False, None
         if self.god and char.get("role") != "child":
             self.god.on_activity_done(char, act)
+            if act == "gaze_tree":
+                self.god.on_tree_gaze(char)
         if text:
             self.bus.publish("village", text, actor_id=char["id"], room_id=cur["room"], importance=1)
         if changed:

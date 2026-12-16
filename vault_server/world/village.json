@@ -52,7 +52,7 @@
   },
   {
    "id": "cafe",
-   "name": "Café",
+   "name": "Caf\u00e9",
    "x": 3,
    "y": 16,
    "w": 8,
@@ -253,7 +253,7 @@
   },
   {
    "id": "cafeteria",
-   "name": "Café",
+   "name": "Caf\u00e9",
    "kind": "cafeteria",
    "x": 2,
    "y": 21,
@@ -374,6 +374,17 @@
    "w": 5,
    "h": 4,
    "region": "southeast"
+  },
+  {
+   "id": "forbidden_tree",
+   "name": "The Forbidden Tree",
+   "kind": "forbidden",
+   "purpose": "A strange glowing tree. Its fruit is said to hold forbidden knowledge.",
+   "capacity": 3,
+   "x": 43,
+   "y": 28,
+   "w": 5,
+   "h": 2
   }
  ],
  "plots": {
@@ -697,5 +708,9 @@
    "w": 7,
    "h": 5
   }
- ]
+ ],
+ "forbidden_tree": {
+  "x": 45,
+  "y": 27
+ }
 }

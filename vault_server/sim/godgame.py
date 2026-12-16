@@ -89,6 +89,7 @@ class GodGame:
         return float(self.v.engine.clock.minutes)
 
     def summary(self) -> dict:
+        """Also carries each villager's badge (blessed / penance / forbidden) for the game."""
         st = self.state()
         chars = self.v.engine.characters
         return {"favor": st["favor"], "wood": st["wood"], "food": self.food(), "mood": st["mood"],
@@ -97,7 +98,8 @@ class GodGame:
                 "max_population": st["max_population"], "explored": st["explored"],
                 "expeditions": st["expeditions"], "festival": st["festival_until"] > self.now_vm(),
                 "open_decisions": self.db.one("SELECT COUNT(*) n FROM god_events WHERE status='open'")["n"],
-                "buildings": self.buildings()}
+                "buildings": self.buildings(),
+                "badges": {cid: b for cid in chars if (b := self.badge(cid))}}
 
     def add(self, favor: int = 0, wood: int = 0, mood: int = 0, why: str = "") -> dict:
         st = self.state()
@@ -419,8 +421,9 @@ class GodGame:
             st["mood"] += (1 if st["mood"] < 60 else -1 if st["mood"] > 60 else 0)
             self.save(st)
         self.maybe_new_event()
+        self.maybe_opinions()
 
-    def maybe_new_event(self, force_kind: str | None = None) -> dict | None:
+    def maybe_new_event(self, force_kind: str | None = None, data_hint: dict | None = None) -> dict | None:
         st = self.state()
         open_n = self.db.one("SELECT COUNT(*) n FROM god_events WHERE status='open'")["n"]
         if not force_kind and (open_n >= 2 or self.now_vm() - st["last_event_vm"] < EVENT_GAP_VM):
@@ -429,9 +432,10 @@ class GodGame:
             return None
         makers = {"explore": self._card_explore, "build_site": self._card_build_site, "family": self._card_family,
                   "storm": self._card_storm, "festival": self._card_festival, "merchant": self._card_merchant,
-                  "quarrel": self._card_quarrel, "miracle": self._card_miracle, "blessing": self._card_blessing}
+                  "quarrel": self._card_quarrel, "miracle": self._card_miracle, "blessing": self._card_blessing,
+                  "temptation": lambda: self._card_temptation(data_hint)}
         weights = {"explore": 4, "build_site": 6, "family": 2, "storm": 2, "festival": 2, "merchant": 2,
-                   "quarrel": 2, "miracle": 2, "blessing": 2}
+                   "quarrel": 2, "miracle": 2, "blessing": 2, "temptation": 1}
         kinds = [force_kind] if force_kind else list(weights)
         self.rng.shuffle(kinds)
         kinds.sort(key=lambda k: -weights[k] * self.rng.random())
@@ -730,3 +734,194 @@ class GodGame:
         self.db.execute("UPDATE world_objects SET stage=MIN(3, stage+1) WHERE kind IN ('crop','tree')")
         self.bus.broadcast({"kind": "world_changed"})
         return "Everything in the gardens and orchards grew overnight."
+
+
+# ====================================================================== standing, the Forbidden Tree, opinions
+BLESS_COST = 5
+PENANCE_VM = 240            # a rebuked villager does chores (no idea talks) for 4 village hours
+BLESS_VM = 1440             # a blessing lasts a village day
+FRUIT_VM = 720              # forbidden knowledge lasts half a village day
+OPINION_GAP_VM = 1440       # villagers share their views of The GOD about once a village day
+TREE_TALK_CHANCE = 0.35     # after staring at the tree, how often they say what they think (low priority AI)
+PENANCE_CHORES = {"sweep_square": 4, "tidy_archive": 3, "fix_fence": 3, "gather_wood": 3, "tend_garden": 2}
+
+
+def _first(c: dict) -> str:
+    parts = c.get("name", "").split()
+    return parts[1] if len(parts) > 1 and parts[0] in ("Supervisor", "Overseer") else (parts[0] if parts else "?")
+
+
+class _Standing:
+    def standing(self, cid: str | None = None) -> dict:
+        all_ = self.db.get_kv("world_state", "standing", {}) or {}
+        return all_.get(cid, {}) if cid else all_
+
+    def _set_standing(self, cid: str, **changes) -> dict:
+        all_ = self.db.get_kv("world_state", "standing", {}) or {}
+        s = {**all_.get(cid, {}), **changes}
+        all_[cid] = s
+        self.db.set_kv("world_state", "standing", all_)
+        self.bus.broadcast({"kind": "god_changed"})
+        return s
+
+    def _char(self, cid: str) -> dict:
+        c = self.v.engine.characters.get(cid)
+        if not c or c.get("is_overseer"):
+            raise KeyError(cid)
+        return c
+
+    def bless(self, cid: str, reason: str = "") -> dict:
+        c = self._char(cid)
+        problem = self.affordable({"favor": BLESS_COST})
+        if problem:
+            raise ValueError(problem)
+        self.add(favor=-BLESS_COST, mood=2)
+        reason = " ".join(str(reason or "").split())[:300] or "for good work"
+        s = self.standing(cid)
+        s = self._set_standing(cid, blessings=s.get("blessings", 0) + 1, blessed_until=self.now_vm() + BLESS_VM,
+                               penance_until=0)
+        self.v.work.memory.add("owner_feedback", "The GOD blessed me", f"The GOD blessed me: {reason}. "
+                               "Keep doing what earned it.", character_id=cid, importance=4)
+        self.bus.publish("god", f"The GOD blessed {c['name']}: {reason}", actor_id=cid, importance=4)
+        return s
+
+    def rebuke(self, cid: str, reason: str = "") -> dict:
+        c = self._char(cid)
+        reason = " ".join(str(reason or "").split())[:300] or "for poor work"
+        s = self.standing(cid)
+        s = self._set_standing(cid, rebukes=s.get("rebukes", 0) + 1, penance_until=self.now_vm() + PENANCE_VM,
+                               blessed_until=0)
+        self.v.work.memory.add("owner_feedback", "The GOD rebuked me", f"The GOD rebuked me: {reason}. "
+                               "Do better: avoid repeating it.", character_id=cid, importance=4)
+        self.add(mood=-2)
+        self.bus.publish("god", f"The GOD rebuked {c['name']}: {reason}. {_first(c)} does chores for a few hours "
+                         "instead of idea talks.", actor_id=cid, importance=4)
+        return s
+
+    def in_penance(self, cid: str) -> bool:
+        return self.standing(cid).get("penance_until", 0) > self.now_vm()
+
+    def is_blessed(self, cid: str) -> bool:
+        return self.standing(cid).get("blessed_until", 0) > self.now_vm()
+
+    def has_fruit(self, cid: str) -> bool:
+        return self.standing(cid).get("fruit_until", 0) > self.now_vm()
+
+    def badge(self, cid: str) -> str:
+        if self.has_fruit(cid):
+            return "forbidden"
+        if self.in_penance(cid):
+            return "penance"
+        if self.is_blessed(cid):
+            return "blessed"
+        return ""
+
+    def honors(self) -> list[dict]:
+        """The 'most helpful' board: ideas that reached you, ideas you approved, finished work, your blessings."""
+        board = {c["id"]: {"id": c["id"], "name": c["name"], "ideas": 0, "approved": 0, "done": 0}
+                 for c in self.v.engine.characters.values() if not c.get("is_overseer") and c.get("role") != "child"}
+        for q in self.db.all("SELECT proposed_by, status FROM quests"):
+            for cid in json.loads(q["proposed_by"] or "[]"):
+                if cid in board:
+                    board[cid]["ideas"] += 1
+                    board[cid]["approved"] += q["status"] in ("approved", "done")
+                    board[cid]["done"] += q["status"] == "done"
+        out = []
+        for cid, b in board.items():
+            s = self.standing(cid)
+            b.update(blessings=s.get("blessings", 0), rebukes=s.get("rebukes", 0), badge=self.badge(cid))
+            b["score"] = b["ideas"] + 3 * b["approved"] + 5 * b["done"] + 2 * b["blessings"] - 2 * b["rebukes"]
+            out.append(b)
+        return sorted(out, key=lambda b: -b["score"])
+
+    # ---- the Forbidden Tree
+    def tree_place(self) -> str | None:
+        return "forbidden_tree" if "forbidden_tree" in self.v.layout.rooms else None
+
+    def on_tree_gaze(self, char: dict) -> None:
+        """Someone stood staring at the tree. Sometimes they say what they think; sometimes temptation wins."""
+        if char.get("role") == "child":
+            return
+        if self.rng.random() < TREE_TALK_CHANCE:
+            self.v.work._spawn(f"tree:{char['id']}", self.v.work.speak_mind(char, "tree"))
+        if not self.has_fruit(char["id"]) and self.rng.random() < 0.25:
+            self.maybe_new_event(force_kind="temptation", data_hint={"cid": char["id"]})
+
+    def _card_temptation(self, hint: dict | None = None):
+        cid = (hint or {}).get("cid")
+        c = self.v.engine.characters.get(cid or "")
+        if not c:
+            pool = [x for x in self.adults() if not self.has_fruit(x["id"])]
+            if not pool or self.rng.random() > 0.3:
+                return None
+            c = self.rng.choice(pool)
+        n = _first(c)
+        return (f"{n} reaches for the forbidden fruit",
+                f"{c['name']} has been staring at the Forbidden Tree again. The golden fruit hums. {n} believes one "
+                "bite would show them things no villager has ever seen. Eating it gives forbidden knowledge: for "
+                "half a village day, "
+                f"{n} thinks with the Overseer's big model (bolder, sharper ideas, but heavier on the PC). It "
+                "unsettles the village.",
+                [{"id": "stop", "label": f"Stop {n}", "detail": f"{n} is disappointed (village mood -2)."},
+                 {"id": "allow", "label": "Let them eat", "detail": f"Big-model ideas from {n} for half a day. "
+                                                                    "Village mood -6.", "cost": {"favor": 10}},
+                 {"id": "share", "label": "Let the whole village wonder about it",
+                  "detail": "Nobody eats. Everyone talks about it today.", "default": True}],
+                {"cid": c["id"]})
+
+    def _do_temptation(self, choice, data):
+        c = self.v.engine.characters.get(data.get("cid", ""))
+        if not c:
+            return "The moment passed."
+        n = _first(c)
+        if choice == "stop":
+            self.add(mood=-2)
+            self.v.work.memory.add("owner_feedback", "The GOD stopped me at the Forbidden Tree",
+                                   "The GOD forbade me from eating the forbidden fruit.", character_id=c["id"],
+                                   importance=3)
+            return f"You stopped {n}. The fruit stays on the tree."
+        if choice == "allow":
+            self._set_standing(c["id"], fruit_until=self.now_vm() + FRUIT_VM,
+                               fruits=self.standing(c["id"]).get("fruits", 0) + 1)
+            self.add(mood=-6)
+            self.v.work.memory.add("owner_feedback", "I ate the forbidden fruit",
+                                   "The GOD let me eat from the Forbidden Tree. I see further now: I should offer "
+                                   "bold, unusual ideas nobody else would think of.", character_id=c["id"],
+                                   importance=4)
+            self.v.work._spawn(f"fruit:{c['id']}", self.v.work.speak_mind(c, "fruit"))
+            return f"{n} ate the forbidden fruit. For half a day, {n} thinks with the Overseer's mind."
+        for x in self.adults()[:3]:
+            self.v.work._spawn(f"tree:{x['id']}", self.v.work.speak_mind(x, "tree"))
+        return "Nobody eats, but the whole village talks about the tree today."
+
+    # ---- what they think of The GOD
+    def maybe_opinions(self) -> None:
+        st = self.state()
+        if self.now_vm() - st.get("last_opinions_vm", -OPINION_GAP_VM) < OPINION_GAP_VM:
+            return
+        hour = (self.now_vm() % 1440) / 60
+        if not 9 <= hour < 20:
+            return
+        st["last_opinions_vm"] = self.now_vm()
+        self.save(st)
+        pool = list(self.adults())
+        self.rng.shuffle(pool)
+        for c in pool[:2]:
+            self.v.work._spawn(f"opinion:{c['id']}", self.v.work.speak_mind(c, "god"))
+
+    def save_opinion(self, cid: str, kind: str, text: str, appreciate: str = "", complain: str = "") -> None:
+        ops = self.db.get_kv("world_state", "opinions", []) or []
+        ops.insert(0, {"cid": cid, "kind": kind, "text": text[:400], "appreciate": appreciate[:300],
+                       "complain": complain[:300], "vm": self.now_vm()})
+        self.db.set_kv("world_state", "opinions", ops[:40])
+        self.bus.broadcast({"kind": "god_changed"})
+
+    def opinions(self, limit: int = 12) -> list[dict]:
+        names = {c["id"]: c["name"] for c in self.v.engine.characters.values()}
+        return [{**o, "name": names.get(o["cid"], o["cid"])} for o in (self.db.get_kv("world_state", "opinions", [])
+                                                                        or [])[:limit]]
+
+
+for _name, _fn in list(vars(_Standing).items()):
+    if callable(_fn) and not _name.startswith("__"):
+        setattr(GodGame, _name, _fn)

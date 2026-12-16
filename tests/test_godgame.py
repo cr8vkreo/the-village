@@ -136,3 +136,57 @@ def test_family_child_plays_without_ai_and_grows_up(fast):
             assert grown["role"] in ("researcher", "writer", v.engine.characters["ada"]["role"],
                                      v.engine.characters["milo"]["role"])
             assert grown["role"] != "child"
+
+
+def test_bless_rebuke_and_the_honor_board(fast):
+    with FakeOllama(delay=0.02) as fake:
+        fast["ollama"]["base_url"] = fake.url
+        with Running(fast) as srv:
+            v, god = srv.vault, srv.vault.god
+            v.work.casual_enabled = False
+            st = god.state(); st["favor"] = 2; god.save(st)
+            assert srv.req("POST", "/api/god/bless/ada", {"reason": "great niche research"})[0] == 409
+            god.add(favor=20)
+            code, s = srv.req("POST", "/api/god/bless/ada", {"reason": "great niche research"})
+            assert code == 200 and s["blessings"] == 1 and god.is_blessed("ada")
+            assert srv.req("POST", "/api/god/bless/overseer", {})[0] == 404
+            code, s = srv.req("POST", "/api/god/rebuke/milo", {"reason": "copied old ideas"})
+            assert code == 200 and god.in_penance("milo")
+            assert not v.work._free_for_talk("milo", v.work.chars())       # no idea talks while doing penance
+            _, mem = srv.req("GET", "/api/memories?kind=owner_feedback")
+            assert any("copied old ideas" in m["text"] for m in mem["items"])
+            _, g = srv.req("GET", "/api/god")
+            assert g["badges"]["ada"] == "blessed" and g["badges"]["milo"] == "penance"
+            top = g["honors"][0]
+            assert top["id"] == "ada" and g["honors"][-1]["id"] == "milo"
+            assert g["sky"]["kind"] in ("clear", "cloudy", "rain", "storm", "snow", "fog")
+
+
+def test_forbidden_fruit_gives_the_overseers_mind(fast):
+    with FakeOllama(delay=0.02) as fake:
+        fast["ollama"]["base_url"] = fake.url
+        with Running(fast) as srv:
+            v, god = srv.vault, srv.vault.god
+            v.work.casual_enabled = False
+            assert "forbidden_tree" in v.layout.rooms and v.layout.rooms["forbidden_tree"].spots
+            theo = v.engine.characters["theo"]
+            worker_model = v.work.brain(theo)[1]
+            e = god._create("temptation", *god._card_temptation({"cid": "theo"}))
+            god.add(favor=20)
+            assert srv.req("POST", f"/api/god/decide/{e['id']}", {"option": "allow"})[0] == 200
+            assert god.has_fruit("theo") and god.badge("theo") == "forbidden"
+            assert v.work.brain(theo)[1] == v.models()["overseer"]
+
+
+def test_villagers_share_what_they_think_of_god(fast):
+    with FakeOllama(delay=0.02) as fake:
+        fast["ollama"]["base_url"] = fake.url
+        with Running(fast) as srv:
+            v, god = srv.vault, srv.vault.god
+            v.work.casual_enabled = True
+            v.work.idea_gap_seconds = 10 ** 6
+            v.resources.assess = lambda: v.resources.latest
+            v.resources.level = "ok"
+            v.loop.call_soon_threadsafe(v.work._spawn, "op", v.work.speak_mind(v.engine.characters["sam"], "god"))
+            wait_for(lambda: god.opinions(), timeout=20)
+            assert god.opinions()[0]["cid"] == "sam" and god.opinions()[0]["text"]

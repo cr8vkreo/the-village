@@ -28,6 +28,9 @@ DEFAULTS: dict = {
         # Vault clock speed: vault minutes that pass per real second.
         # 1.0 => one vault day lasts 24 real minutes.
         "minutes_per_real_second": 1.0,
+        # "real": the village keeps the computer's real clock (a village day is a real day);
+        # "fast": minutes_per_real_second applies. The owner can switch in the game (Focus panel).
+        "time_mode": "real",
         "save_every_ticks": 10,
         "seed": None,
         # Everyday village life (planting, cooking, fishing...) when residents have no task.

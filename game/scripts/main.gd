@@ -14,6 +14,7 @@ const AccountsPanel = preload("res://scripts/accounts_panel.gd")
 const FocusPanel = preload("res://scripts/focus_panel.gd")
 const FilesPanel = preload("res://scripts/files_panel.gd")
 const GodPanel = preload("res://scripts/god_panel.gd")
+const SkyLayer = preload("res://scripts/sky_layer.gd")
 
 var map: Node2D
 var people: Node2D
@@ -27,6 +28,7 @@ var accounts: PanelContainer
 var focus_panel: PanelContainer
 var files_panel: PanelContainer
 var god_panel: PanelContainer
+var sky: Node2D
 var residents := {}          # id -> Villager node
 var profiles := {}           # id -> profile dict (shared with the panels)
 var layout := {}
@@ -46,7 +48,7 @@ var _shot_prepared := false
 
 func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
-		for key in ["shot", "shot-delay", "select", "focus", "ops", "edit", "zoom", "panel", "between", "ui-scale"]:
+		for key in ["shot", "shot-delay", "select", "focus", "ops", "edit", "zoom", "panel", "between", "ui-scale", "hour", "weather"]:
 			if arg.begins_with("--%s=" % key):
 				_shot[key] = arg.substr(key.length() + 3)
 	_started = Time.get_ticks_msec() / 1000.0
@@ -60,6 +62,9 @@ func _ready() -> void:
 	add_child(people)
 	cam = Cam.new()
 	add_child(cam)
+	sky = SkyLayer.new()
+	sky.cam = cam
+	add_child(sky)
 	hud = Hud.new()
 	add_child(hud)
 	hud.pause_pressed.connect(_on_pause)
@@ -92,6 +97,7 @@ func _ready() -> void:
 	ui.add_child(god_panel)
 	hud.god_pressed.connect(func(): _close_panels(god_panel); god_panel.open())
 	god_panel.changed.connect(hud.set_god)
+	god_panel.changed.connect(_apply_badges)
 	VaultAPI.god_changed.connect(_refresh_god)
 	VaultAPI.map_changed.connect(_reload_map)
 	hud.ops_pressed.connect(func(tab): _close_panels(ops); ops.show_tab(tab))
@@ -132,7 +138,46 @@ func _refresh_god() -> void:
 		_god_pending = false
 		VaultAPI.request_json(HTTPClient.METHOD_GET, "/api/god", func(code, data):
 			if code == 200 and data is Dictionary:
-				hud.set_god(data)))
+				hud.set_god(data)
+				_apply_badges(data)))
+
+
+## Bless (reward, costs 5 Favor) or rebuke (chores instead of idea talks for a few hours). The villager
+## remembers the reason, so say what it was for.
+func _judge(cid: String, act: String) -> void:
+	var name_ := str(profiles.get(cid, {}).get("name", cid))
+	var dlg := ConfirmationDialog.new()
+	dlg.title = ("Bless " if act == "bless" else "Rebuke ") + name_
+	var vb := VBoxContainer.new()
+	var hint := Label.new()
+	hint.text = ("What are you rewarding? (they'll remember it and do more of it; costs 5 Favor)" if act == "bless"
+		else "What did they do wrong? (they'll remember it; chores instead of idea talks for a few hours)")
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.custom_minimum_size = Vector2(420, 0)
+	vb.add_child(hint)
+	var edit := LineEdit.new()
+	edit.placeholder_text = "e.g. great research on niches" if act == "bless" else "e.g. kept repeating old ideas"
+	vb.add_child(edit)
+	dlg.add_child(vb)
+	dlg.ok_button_text = "Bless" if act == "bless" else "Rebuke"
+	add_child(dlg)
+	dlg.popup_centered(Vector2i(460, 160))
+	edit.grab_focus()
+	dlg.confirmed.connect(func():
+		VaultAPI.request_json(HTTPClient.METHOD_POST, "/api/god/%s/%s" % [act, cid], func(code, data):
+			if code == 200:
+				hud.toast(("✦ Blessed " if act == "bless" else "Rebuked ") + name_, Color("#ffd35a"), 6.0)
+				_refresh_god()
+			elif data is Dictionary:
+				hud.toast(str(data.get("error", "Couldn't do that.")), Color("#ff8a7a"), 6.0), JSON.stringify({"reason": edit.text}))
+		dlg.queue_free())
+	dlg.canceled.connect(dlg.queue_free)
+
+
+func _apply_badges(d: Dictionary) -> void:
+	var badges: Dictionary = d.get("badges", {})
+	for cid in residents:
+		residents[cid].set_badge(str(badges.get(cid, "")))
 
 
 ## New land explored or a new building finished: reload the map (the picture and the places).
@@ -140,6 +185,7 @@ func _reload_map() -> void:
 	VaultAPI.request_json(HTTPClient.METHOD_GET, "/api/state", func(code, data):
 		if code == 200 and data is Dictionary and data.has("layout"):
 			layout = data["layout"]
+			sky.set_lights(layout, map.T)
 			map.build(layout)
 			cam.bounds = map.bounds)
 
@@ -153,6 +199,9 @@ func _open_editor(cid: String) -> void:
 # ---------------------------------------------------------------- backend data
 func _on_state(state: Dictionary) -> void:
 	layout = state.get("layout", {})
+	if layout.has("rooms"):
+		sky.bounds = Rect2(0, 0, float(layout.get("width", 100)) * map.T, float(layout.get("height", 70)) * map.T)
+		sky.set_lights(layout, map.T)
 	if not built and layout.has("rooms"):
 		map.build(layout)
 		cam.overview(map.bounds)
@@ -175,7 +224,7 @@ func _on_state(state: Dictionary) -> void:
 			residents[cid].queue_free()
 			residents.erase(cid)
 			profiles.erase(cid)
-	_apply_snapshot({"clock": state.get("clock", {}), "paused": state.get("paused", false),
+	_apply_snapshot({"clock": state.get("clock", {}), "paused": state.get("paused", false), "sky": state.get("sky", {}),
 		"occupancy": state.get("occupancy", {}), "characters": state.get("runtime", [])}, true)
 	editor.refresh_profiles()
 	ops.fill_people()
@@ -196,7 +245,17 @@ func _apply_snapshot(snap: Dictionary, first: bool) -> void:
 	last_snapshot = snap
 	var now := Time.get_ticks_msec() / 1000.0
 	var clock: Dictionary = snap.get("clock", {})
-	hud.set_clock(str(clock.get("label", "")), bool(snap.get("paused", false)))
+	var sk: Dictionary = snap.get("sky", {})
+	sky.set_sky(sk, clock)
+	if _shot.has("hour"):            # screenshots: show a chosen time and weather
+		sky.minute = float(_shot["hour"]) * 60.0
+	if _shot.has("weather"):
+		sky.weather = str(_shot["weather"])
+	var wx := {"clear": "☀", "cloudy": "☁", "rain": "☂", "storm": "⚡", "snow": "❄", "fog": "≋"}
+	var label := str(clock.get("label", ""))
+	if not sk.is_empty():
+		label += "  %s %s, %s" % [wx.get(str(sk.get("kind")), ""), str(sk.get("label", "")), str(sk.get("season", "")).capitalize()]
+	hud.set_clock(label, bool(snap.get("paused", false)))
 	if snap.has("village"):
 		map.village = snap["village"]
 	for rt in snap.get("characters", []):
@@ -307,7 +366,11 @@ func _select(target: Dictionary) -> void:
 		return
 	if target.get("kind") == "character":
 		var cid := str(target["id"])
-		hud.set_info_actions([["Edit", func(): _open_editor(cid)], ["Chat history", func(): ops.show_between(cid)]])
+		var acts := [["Edit", func(): _open_editor(cid)], ["Chat history", func(): ops.show_between(cid)]]
+		if not bool(profiles.get(cid, {}).get("is_overseer", false)):
+			acts.append(["✦ Bless", func(): _judge(cid, "bless")])
+			acts.append(["Rebuke", func(): _judge(cid, "rebuke")])
+		hud.set_info_actions(acts)
 		_load_recent(cid)
 	else:
 		hud.set_info_actions([])
